@@ -31,13 +31,15 @@
       <div class="rp-strip" :class="{ grab: pinnable && !pinned }" :style="{ background: tableColor, color: textOn(tableColor) }" @pointerdown="onStripDown">
         <span class="rp-table">{{ table?.name ?? 'record' }}</span>
         <button v-if="place" class="rp-chip rp-place" :title="place === 'show' ? 'Put the cards down and go to this one on the canvas' : 'Put this record on the canvas'" @click="$emit('place')">{{ place === 'show' ? 'on canvas →' : 'place' }}</button>
-        <button v-if="pinnable && !pinned" class="rp-chip rp-hand" :class="{ on: held }" :aria-pressed="held"
-                :title="held ? 'In your hand, the strip along the bottom. Click to take it out' : 'Keep this record in your hand, the strip along the bottom — or drag this card down onto it'"
-                @click="toggleHand">{{ held ? '◆ in hand' : 'hand' }}</button>
+        <!-- A lifted card that is NOT from the hand goes away when it is put down — unless it is
+             sent there. (One that came from the hand goes back to it by itself; its × says so.) -->
+        <button v-if="pinnable && !pinned && !held" class="rp-chip rp-hand"
+                title="Put this card in your hand, along the bottom — or drag the card down onto it. Put down any other way, it just goes away"
+                @click="toHand">to hand</button>
         <button v-if="pinnable" class="rp-chip rp-pin" :class="{ on: pinned }" :aria-pressed="!!pinned"
                 :title="pinned ? 'Pinned: it floats here, on every view. Click to send it back to your hand' : 'Pin: float this card at the right, on every view, and keep it in your hand'"
                 @click="pinned ? $emit('unpin') : $emit('pin')">{{ pinned ? '● pinned' : 'pin' }}</button>
-        <button class="rp-close" :title="pinned ? 'Back to your hand' : 'Put this card down (Esc)'" @click="$emit('close')">×</button>
+        <button class="rp-close" :title="pinned || held ? 'Back to your hand' + (pinned ? '' : ' (Esc)') : 'Put this card down (Esc) — it is not in your hand, so it goes away'" @click="$emit('close')">×</button>
       </div>
       <div class="rp-headline">
         <h2 class="rp-title" :class="{ empty: !title }">{{ title || 'untitled' }}</h2>
@@ -290,7 +292,7 @@ import { compareOf, seedValues } from '../../contract/compare';
 import { SYSTEM_FIELD_TYPES, formatCreated, isSystemKey } from '../../contract/systemFields';
 import SideBySide from './SideBySide.vue';
 import { textOn } from '../colorText';
-import { handDrag, hold, inHand, toggleHeld } from '../hand';
+import { handDrag, hold, inHand } from '../hand';
 import { isCanvasNote } from '../../contract/richtext';
 import JunctionTable from './JunctionTable.vue';
 import { fieldSectionsOf, groupFields } from '../../contract/fieldSections';
@@ -327,7 +329,8 @@ const store = props.store;
 
 /* ── the hand (client/hand.ts) ─────────────────────────────────────────── */
 const held = computed(() => inHand(props.recordId));
-function toggleHand() { const r = record.value; if (r) toggleHeld(r.id, r.table_id); }
+/** Into the hand: the record is held, and its card — a card is in the hand OR up, never both — goes down into it. */
+function toHand() { const r = record.value; if (r) { hold(r.id, r.table_id); emit('close'); } }
 /** A lifted card's strip, dragged: a stub follows the pointer, and let go over the hand the record is kept there and the card put down. A press that does not travel is nothing (the chips have their own clicks). */
 function onStripDown(e: PointerEvent) {
   if (!props.pinnable || props.pinned || e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
@@ -669,7 +672,7 @@ watch(() => props.recordId, () => {
   font: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; line-height: 1; cursor: pointer; opacity: 0.8; }
 .rp-chip:hover { opacity: 1; }
 /* Pinned: full strength and a doubled edge, with a dot in its text — never colour alone. */
-.rp-pin.on, .rp-hand.on { opacity: 1; box-shadow: inset 0 0 0 1px currentColor; }
+.rp-pin.on { opacity: 1; box-shadow: inset 0 0 0 1px currentColor; }
 .rp-strip.grab { cursor: grab; touch-action: none; }
 .rp-close { flex: none; background: none; border: none; color: inherit; font-size: 18px; line-height: 1; padding: 0 6px; cursor: pointer; opacity: 0.75; }
 .rp-close:hover { opacity: 1; }

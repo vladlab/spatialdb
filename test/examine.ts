@@ -10,10 +10,11 @@
  *   E5  a LINE: a double-click on a linked record brings its card up at the right, once;
  *       a card's own × (or Esc inside it) puts that one down
  *   E6  THE HAND: H, the card menu, a lifted card's chip and a drag of its strip put a
- *       record in it; a stub brings its card up, alone or beside others; a record not
- *       in the hand, put down, just goes away
- *   E7  PINNED: the card floats at the right of every view, above it; unpinned it is
- *       back in the hand; a pinned record is not lifted as well; the grid opens rows
+ *       record in it; a card top brings its card up, alone or beside others — and the
+ *       card LEAVES the hand while it is up, coming back to its place when put down; a
+ *       record not in the hand, put down, just goes away
+ *   E7  PINNED: the card floats at the right of every view, above it, out of the hand;
+ *       unpinned it is back in it; a pinned record is not lifted as well; the grid opens rows
  *       by lifting them too, and gets scroll room for what floats over it
  *   E8  the palette: Enter BRINGS A CARD UP; "place" puts it on the canvas
  */
@@ -89,7 +90,7 @@ async function main() {
     check('…every field of the record', ['Name', 'Status', 'Works', 'Codec'].every((n) => !!fieldOf(card(), n)), card().findAll('.rp-name-text').map((n: any) => n.text()).join());
     check('…every linked record — the canvas card stops at six, "+2 more"', await until(() => fieldOf(card(), 'Works').findAll('.pill').length === 8) && /\+2 more/.test(cardOf('a.mov')!.text()),
       String(fieldOf(card(), 'Works').findAll('.pill').length));
-    check('…"hand", "pin", and — it is on this canvas — "on canvas →" rather than "place"', card().find('.rp-pin').text() === 'pin' && card().find('.rp-hand').text() === 'hand' && card().find('.rp-place').text() === 'on canvas →');
+    check('…"hand", "pin", and — it is on this canvas — "on canvas →" rather than "place"', card().find('.rp-pin').text() === 'pin' && card().find('.rp-hand').text() === 'to hand' && card().find('.rp-place').text() === 'on canvas →');
     check('no flip here any more', !ex().find('.ex-flip').exists() && !ex().find('.ex-reverse').exists());
     check('its place on the canvas is kept by a see-through copy', cardOf('a.mov')!.classes('examined') && !cardOf('b.mov')!.classes('examined'));
     check('the overlay has the keyboard', win.document.activeElement === ex().element);
@@ -166,48 +167,54 @@ async function main() {
     await w.find('.canvas-container .ctx .to-hand').trigger('click');
     await until(() => stubs().length === 1);
     // from a lifted card: its chip
+    const outNote = () => (w.find('.hand .hand-out').exists() ? w.find('.hand .hand-out').text() : '');
     await select('a.mov');
     await tapSpace();
     await until(() => ex().exists());
     await card().find('.rp-hand').trigger('click');
-    check('a lifted card\'s "hand" chip keeps its record: a second stub, at the end, marked "up"', await until(() => stubs().length === 2) && stubs()[1].find('.stub-name').text() === 'a.mov'
-      && stubs()[1].classes('up') && stubs()[1].find('.stub-state').text() === 'up' && /in hand/.test(card().find('.rp-hand').text()));
-    await ex().trigger('keydown', { key: 'Escape' });
-    check('put down, its stub stays', await until(() => !ex().exists(), 3000) && stubs().length === 2 && !stub('a.mov')!.classes('up'));
+    check('a lifted card\'s "to hand" chip: the record is held and its card goes DOWN into the hand — a second card top, at the end', await until(() => !ex().exists(), 3000)
+      && stubs().length === 2 && stubs()[1].find('.stub-name').text() === 'a.mov');
     await stub('a.mov')!.find('.stub-main').trigger('click');
-    check('a click on a stub brings its card up', await until(() => ex().exists() && lineIds().join() === fileA));
+    check('a click on a card top brings that card up — and it LEAVES the hand: its top is gone, the strip says "1 up"', await until(() => ex().exists() && lineIds().join() === fileA)
+      && stubs().length === 1 && !stub('a.mov') && outNote() === '1 up', `${stubs().length} ${outNote()}`);
+    check('…its place kept by a slot with no width, for the way back', w.find(`.hand .stub-slot[data-record="${fileA}"]`).exists());
+    check('…and a card that came from the hand has no "to hand" chip: its × says where it goes', !card().find('.rp-hand').exists() && /Back to your hand/.test(card().find('.rp-close').attributes('title') ?? ''));
     await stub('b.mov')!.find('.stub-main').trigger('click', { ctrlKey: true });
-    check('Ctrl+click on another brings that one up BESIDE it', await until(() => lineIds().join() === [fileA, fileB].join()), lineIds().join());
+    check('Ctrl+click on another brings that one up BESIDE it; the hand is empty but keeps its strip', await until(() => lineIds().join() === [fileA, fileB].join())
+      && stubs().length === 0 && w.find('.hand').exists() && outNote() === '2 up', `${lineIds().join()} ${outNote()}`);
+    await card(0).find('.rp-close').trigger('click');
+    check('a card put down goes back to the hand — to the place it left, not the end', await until(() => lineIds().join() === fileB && stubs().length === 1) && stub('a.mov') !== undefined
+      && w.findAll('.hand .hand-cards > *').map((x: any) => x.attributes('data-record')).join() === [fileB, fileA].join());
     await stub('a.mov')!.find('.stub-main').trigger('click');
-    check('a click on the stub of a card that is up puts that card down', await until(() => lineIds().join() === fileB) && !stub('a.mov')!.classes('up'));
-    await stub('a.mov')!.find('.stub-main').trigger('click');
-    check('a plain click brings its card up ALONE', await until(() => lineIds().join() === fileA));
+    check('a plain click brings its card up ALONE: the other goes down, back into the hand', await until(() => lineIds().join() === fileA && stubs().length === 1) && !!stub('b.mov'));
+    await ex().trigger('keydown', { key: 'Escape' });
+    await until(() => !ex().exists() && stubs().length === 2, 3000);
     await w.find('.hand .hand-all').trigger('click');
-    check('"all up": the whole hand, side by side', await until(() => lineIds().join() === [fileB, fileA].join()), lineIds().join());
+    check('"all up": the whole hand, side by side', await until(() => lineIds().join() === [fileB, fileA].join() && stubs().length === 0), lineIds().join());
     await ex().find('.ex-scrim').trigger('click');
-    await until(() => !ex().exists(), 3000);
+    check('all put down: all back', await until(() => !ex().exists() && stubs().length === 2, 3000) && outNote() === '');
     // a record that is NOT in the hand: up, then down, and it is gone
     await stub('a.mov')!.find('.stub-main').trigger('click');
     await until(() => ex().exists() && fieldOf(card(), 'Works').findAll('.pill').length === 8);
     await fieldOf(card(), 'Works').find('.pill').trigger('dblclick');
     await until(() => lineIds().length === 2, 4000);
     const workUp = lineIds()[1]!;
-    check('a card brought up from a link is not in the hand', stubs().length === 2 && card(1).find('.rp-hand').text() === 'hand');
+    check('a card brought up from a link is not the hand\'s: it offers "to hand"', card(1).find('.rp-hand').text() === 'to hand' && !w.find(`.hand [data-record="${workUp}"]`).exists());
     // …unless its strip is DRAGGED to the hand
     // (PE: the pointer event class, declared with E1's helpers)
     const handEl = w.find('.hand').element as HTMLElement;
-    handEl.getBoundingClientRect = () => ({ left: 0, right: 1200, top: 760, bottom: 794, width: 1200, height: 34, x: 0, y: 760, toJSON() {} }) as DOMRect;
+    handEl.getBoundingClientRect = () => ({ left: 0, right: 1200, top: 760, bottom: 810, width: 1200, height: 50, x: 0, y: 760, toJSON() {} }) as DOMRect;
     await card(1).find('.rp-strip').trigger('pointerdown', { button: 0, clientX: 700, clientY: 100 });
     win.dispatchEvent(new PE('pointermove', { bubbles: true, clientX: 700, clientY: 400 }));
-    check('dragging a lifted card\'s strip: a stub follows the pointer and the hand offers itself', await until(() => w.find('.hand-ghost').exists() && w.find('.hand').classes('dropping') && w.find('.hand .hand-drop').exists()));
+    check('dragging a lifted card\'s strip: a card top follows the pointer and the hand offers itself', await until(() => w.find('.hand-ghost').exists() && w.find('.hand').classes('dropping') && w.find('.hand .hand-drop').exists()));
     win.dispatchEvent(new PE('pointermove', { bubbles: true, clientX: 700, clientY: 775 }));
     await until(() => w.find('.hand').classes('over'));
     win.dispatchEvent(new PE('pointerup', { bubbles: true, clientX: 700, clientY: 775 }));
-    check('…let go over the hand: the record is kept there, and its card goes down', await until(() => stubs().length === 3 && lineIds().join() === fileA) && stubs()[2].attributes('data-record') === workUp && !w.find('.hand-ghost').exists());
-    await stubs()[2].find('.stub-x').trigger('click');
-    check('a stub\'s × takes it out of the hand', await until(() => stubs().length === 2));
+    check('…let go over the hand: the record is kept there, and its card goes down into it', await until(() => lineIds().join() === fileA && stubs().some((x: any) => x.attributes('data-record') === workUp)) && !w.find('.hand-ghost').exists());
+    await stubs().find((x: any) => x.attributes('data-record') === workUp)!.find('.stub-x').trigger('click');
+    check('a card top\'s × takes it out of the hand for good', await until(() => !w.find(`.hand [data-record="${workUp}"]`).exists()));
     await ex().trigger('keydown', { key: 'Escape' });
-    await until(() => !ex().exists(), 3000);
+    await until(() => !ex().exists() && stubs().length === 2, 3000);
 
     console.log('\nE7. Pinned: floating at the right');
     const pinsEl = () => w.findAll('.stage > .pins > .record-panel');
@@ -217,7 +224,8 @@ async function main() {
     check('"pin" on a lifted card: it leaves the line…', await until(() => !ex().exists(), 3000));
     check('…and floats at the right — a layer of the stage over the body, not a column beside it', await until(() => pinsEl().length === 1) && pinsEl()[0].find('.rp-title').text() === 'b.mov'
       && /pinned/.test(pinsEl()[0].find('.rp-pin').text()) && !pinsEl()[0].find('.rp-hand').exists());
-    check('its stub stays in the hand, marked pinned', stubs().length === 2 && stub('b.mov')!.classes('pinned') && /pinned/.test(stub('b.mov')!.find('.stub-pin').text()) && stored()?.find((h: any) => h.id === fileB)?.pinned !== false);
+    check('…OUT of the hand: no card top for it, "1 pinned" at the strip\'s end — but still held', stubs().length === 1 && !stub('b.mov') && outNote() === '1 pinned'
+      && (stored() === null || stored().find((h: any) => h.id === fileB)?.pinned === true), `${stubs().length} ${outNote()}`);
     await select('b.mov');
     await tapSpace();
     await sleep(250);
@@ -226,27 +234,28 @@ async function main() {
     await sleep(100);
     check('Esc does not close a pinned card', pinsEl().length === 1);
     await cardOf('a.mov')!.trigger('dblclick');
-    check('a double-click on a canvas card LIFTS it now (there is no preview slot), the pinned card staying', await until(() => ex().exists() && lineIds().join() === fileA) && pinsEl().length === 1);
+    check('a double-click on a canvas card LIFTS it (there is no preview slot), the pinned card staying — and, a.mov being the hand\'s, its top leaves the strip', await until(() => ex().exists() && lineIds().join() === fileA)
+      && pinsEl().length === 1 && stubs().length === 0 && outNote() === '1 up · 1 pinned', outNote());
     await ex().trigger('keydown', { key: 'Escape' });
-    await until(() => !ex().exists(), 3000);
+    await until(() => !ex().exists() && stubs().length === 1, 3000);
     await nav.openTable(tWorks);
-    check('the pin and the hand follow you to another view: the Works grid', await until(() => w.find('.gridview').exists() && pinsEl().length === 1 && stubs().length === 2, 6000));
+    check('the pin and the hand follow you to another view: the Works grid', await until(() => w.find('.gridview').exists() && pinsEl().length === 1 && stubs().length === 1, 6000));
     check('…whose table is given scroll room for what floats over its right edge', /border-right(-width)?: \d+px/.test(w.find('.gridview table.grid').attributes('style') ?? ''), w.find('.gridview table.grid').attributes('style'));
     await w.findAll('.gridview tr.row')[0].find('.expand').trigger('click');
     check('a row opened there is LIFTED too', await until(() => ex().exists() && lifted().length === 1 && card().find('.rp-strip .rp-table').text() === 'Works'));
     check('…with nowhere to place it: no "place" chip off a canvas', !card().find('.rp-place').exists());
     await card().find('.rp-close').trigger('click');
-    check('…and put down it is gone: not in the hand, nothing open', await until(() => !ex().exists(), 3000) && stubs().length === 2 && !w.find('.gridview tr.row.opened').exists());
+    check('…and put down it is gone: not in the hand, nothing open', await until(() => !ex().exists(), 3000) && stubs().length === 1 && !w.find('.gridview tr.row.opened').exists());
     await w.findAll('.gridview tr.row')[0].trigger('contextmenu', { clientX: 300, clientY: 200 });
     await until(() => w.find('.row-menu .to-hand').exists());
     await w.find('.row-menu .to-hand').trigger('click');
-    check('a row\'s menu has "To hand" as well', await until(() => stubs().length === 3) && stubs()[2].find('.stub-table').text() === 'Works');
-    await stubs()[2].find('.stub-x').trigger('click');
+    check('a row\'s menu has "To hand" as well', await until(() => stubs().length === 2) && stubs()[1].find('.stub-table').text() === 'Works');
+    await stubs()[1].find('.stub-x').trigger('click');
     await pinsEl()[0].find('.rp-pin').trigger('click');
-    check('unpinned, the card is back in the hand: gone from the right, its stub where it was', await until(() => !w.find('.pins').exists()) && stubs().length === 2 && stubs()[0].find('.stub-name').text() === 'b.mov' && !stubs()[0].classes('pinned'));
+    check('unpinned, the card is back in the hand: gone from the right, its top where it was — first', await until(() => !w.find('.pins').exists() && stubs().length === 2) && stubs()[0].find('.stub-name').text() === 'b.mov' && outNote() === '');
     check('…and the grid\'s scroll room goes with it', !/border-right/.test(w.find('.gridview table.grid').attributes('style') ?? ''));
     await stub('b.mov')!.find('.stub-pin').trigger('click');
-    check('a stub\'s own "pin" floats its card without lifting it first', await until(() => pinsEl().length === 1) && !ex().exists());
+    check('a card top\'s own "pin" floats its card without lifting it first — and takes it out of the strip', await until(() => pinsEl().length === 1 && stubs().length === 1) && !ex().exists());
     await pinsEl()[0].find('.rp-close').trigger('click');
     check('a pinned card\'s × sends it back to the hand, not away', await until(() => !w.find('.pins').exists()) && stubs().length === 2);
     await stub('a.mov')!.find('.stub-x').trigger('click');

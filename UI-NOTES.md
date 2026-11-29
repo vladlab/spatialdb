@@ -379,12 +379,18 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
   afternoon).** The full record is the record's CARD, bigger (`RecordPanel.vue`: coloured
   strip with the table name, a title that wraps). `client/hand.ts` holds all of it.
   * THE HAND (`HandStrip.vue`, the stage's last row, every view, per browser
-    `spatialdb.hand`): stubs — table name on its colour, record name. In: H on selected
-    canvas cards, Ctrl+H on grid rows, "To hand" in the card / row / kanban menus, a
-    lifted card's "hand" chip, or dragging a lifted card's strip onto the strip. A stub:
-    click = bring up alone (again = put down), Ctrl/Shift+click = beside what is up,
-    "all up", its "pin", its ×. A stub never leaves while its card is up or pinned — it
-    is marked. A held record's canvas card wears a ◆ in its strip.
+    `spatialdb.hand`). Nov 28, the literal version, to TRY: (1) held records show as the
+    TOPS OF CARDS standing along the bottom edge (coloured strip with the table name,
+    the record's name, the rest below the edge; a top rises a little when pointed at) —
+    not a task bar of chips; (2) a card is in the hand OR up OR pinned, never two: up or
+    pinned its top is gone from the strip (a zero-width slot keeps its place; the
+    strip's end says "1 up · 2 pinned"), put down or unpinned it comes back where it
+    was. In: H on selected canvas cards, Ctrl+H on grid rows, "To hand" in the card /
+    row / kanban menus, a lifted card's "to hand" chip (holds it and puts it down), or
+    dragging a lifted card's strip onto the hand. A card top: click = bring up alone
+    (what was up goes down), Ctrl/Shift+click = beside what is up, "all up", its "pin",
+    its ×. A held record's canvas card wears a ◆ in its strip. If (2) does not work
+    out, the earlier behaviour (stub stays, marked) is commit 03bd0e6.
   * UP / LIFTED (`CardExamine.vue`, now drawn by App over ANY view's body): opening a
     record anywhere lifts it — Space, double-click, Enter, a row's ⤢, a notice's pill,
     the palette. There is no preview slot: put down, a record not in the hand is gone.

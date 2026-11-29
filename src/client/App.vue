@@ -139,7 +139,7 @@
                            @close="putAllDown" @pull="(id: string) => openBeside(id)" @put="putDown" @pin="pinRecord" @place="placeLifted"
                            @open-board="(id: string) => { putAllDown(); openBoard(id); }" @open-report="(id: string) => { putAllDown(); openReport(id); }" @open-calendar="(id: string) => { putAllDown(); openCalendar(id); }" />
             </div>
-            <HandStrip :store="store" :label-of="(id: string) => derived.labelOfId(id)" @ring="ring" />
+            <HandStrip :store="store" :label-of="(id: string) => derived.labelOfId(id)" />
           </div>
         </template>
       </div>
@@ -218,7 +218,7 @@ import CalendarView from './components/CalendarView.vue';
 import RecordPanel from './components/RecordPanel.vue';
 import CardExamine from './components/CardExamine.vue';
 import HandStrip from './components/HandStrip.vue';
-import { PIN_W, dropGone, hand, isPinned, isUp, lift, lifted, pin, putAllDown, putDown, unpin } from './hand';
+import { PIN_W, STUB_W, dropGone, hand, isPinned, isUp, lift, lifted, pin, putAllDown, putDown, unpin } from './hand';
 import CommandPalette from './components/CommandPalette.vue';
 import type { RecordRow } from './state';
 import { useSchemaActions } from './schemaActions';
@@ -305,9 +305,15 @@ function pinRecord(id: string) {
   pin(id, rec.table_id);
   if (openRecordId.value === id) openRecordId.value = '';
 }
-/** Where a record's card flies up from and back down to: its card on the canvas, else its stub in the hand, else nowhere (it fades). */
+/** Where a record's card flies up from and back down to: a HELD record's place in the hand (it left from there and returns there), else its card on the canvas, else nowhere (it fades). */
 function rectOf(id: string): DOMRect | null {
-  const el = stageRef.value?.querySelector(`.canvas-world .card[data-record="${id}"]`) ?? stageRef.value?.querySelector(`.hand .stub[data-record="${id}"]`);
+  const slot = stageRef.value?.querySelector(`.hand [data-record="${id}"]`);
+  if (slot) {
+    // Up, its place in the strip is a zero-width slot: give the flight a card top's worth of target there.
+    const r = slot.getBoundingClientRect();
+    return r.width ? r : new DOMRect(r.left - STUB_W / 2, r.top, STUB_W, r.height);
+  }
+  const el = stageRef.value?.querySelector(`.canvas-world .card[data-record="${id}"]`);
   return el ? el.getBoundingClientRect() : null;
 }
 const placeState = (id: string) => (canvasRef.value?.hasCard(id) ? 'show' : 'place') as 'show' | 'place';
