@@ -506,11 +506,17 @@ function groupKeyOf<R extends ViewRecord>(
   if (f.type === 'link' || f.type === 'backlink' || f.type === 'lookup') {
     const labels = links(r.id, f.id);
     if (!labels.length) return { key: '\u0000', label: EMPTY_LABEL, value: { kind: 'empty' } };
-    if (f.type !== 'link') return { key: 'd:' + labels.join('\u0001'), label: labels.join(', '), value: { kind: 'derived' } };
-    // Keyed by the target IDS (sorted), so two records linked to the same works in a
-    // different order are one group, and a renamed work does not split it.
-    const ids = [...linkIds(r.id, f.id)].sort();
-    return { key: 'l:' + ids.join(','), label: [...labels].sort(collator.compare).join(', '), value: { kind: 'links', ids } };
+    // A group is a SET: the order the links were made in is not part of it. So the
+    // label is sorted, and the key is the record IDS (sorted) — two records holding
+    // the same works in a different order are one group, and a renamed work does not
+    // split it. Both faces of a relation: a backlink is keyed the same way (Dec 1 —
+    // it was keyed by its labels in link order, and split). A lookup has no ids, and
+    // a backlink whose ids were not supplied falls back to its sorted labels.
+    const label = [...labels].sort(collator.compare).join(', ');
+    const ids = f.type === 'lookup' ? [] : [...linkIds(r.id, f.id)].sort();
+    if (f.type === 'link') return { key: 'l:' + ids.join(','), label, value: { kind: 'links', ids } };
+    const sortedLabels = [...labels].sort(collator.compare);
+    return { key: ids.length ? 'k:' + ids.join(',') : 'd:' + sortedLabels.join('\u0001'), label, value: { kind: 'derived' } };
   }
   const v = r.data[f.key];
   if (f.type === 'checkbox') return { key: v === true ? 'b:1' : 'b:0', label: v === true ? 'checked' : 'unchecked', value: { kind: 'value', value: v === true } };

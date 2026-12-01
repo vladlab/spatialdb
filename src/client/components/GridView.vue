@@ -1112,7 +1112,7 @@ const collapsed = reactive(new Set<string>());
 const toggleGroup = (path: string) => { if (collapsed.has(path)) collapsed.delete(path); else collapsed.add(path); };
 
 const items = computed(() => groupRows(matched.value, allFields.value, groupBy.value, linkLabels,
-  (recId, fieldId) => derived.linksFrom(recId, fieldId), collapsed));
+  (recId, fieldId) => derived.idsOf(recId, fieldId), collapsed));   // idsOf, not linksFrom: a backlink's ids too
 const rows = computed(() => items.value.flatMap((it) => (it.kind === 'row' ? [it.record] : [])));
 const rowIndex = computed(() => new Map(rows.value.map((r, i) => [r.id, i])));
 /**

@@ -560,8 +560,12 @@ export function runReport(def: ReportDef, ctx: ReportContext): ReportSection {
     if (f.table_id !== tableId && !fromPair) return undefined;
     const textOf = (n: ReportNode): string => {
       const rec = fromPair ? (n.pair ? recordOf(pairs!.table, n.pair.id) : undefined) : recordOf(tableId, n.record.id);
-      return rec ? cellText(f, rec, links) : '';
+      if (!rec) return '';
+      // A run is a SET of linked records, whatever order they were linked in (as the grid groups).
+      if (f.type === 'link' || f.type === 'backlink' || f.type === 'lookup') return [...links(rec.id, f.id)].sort(setOrder.compare).join(', ');
+      return cellText(f, rec, links);
     };
+    const setOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     const runs = new Map<string, ReportNode[]>();
     for (const n of nodes) { const t = textOf(n); const run = runs.get(t); if (run) run.push(n); else runs.set(t, [n]); }
     const choices = f.type === 'select' && Array.isArray(f.options?.choices) ? (f.options!.choices as unknown[]).map(String) : null;

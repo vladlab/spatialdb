@@ -325,6 +325,13 @@ function pure() {
     byWork.filter((it) => it.kind === 'row').length === 5 && new Set(byWork.filter((it) => it.kind === 'row').map((it) => (it as any).record.id)).size === 5);
   const combo = byWork.find((it): it is GroupHeader => it.kind === 'group' && it.count === 2)!;
   check('a link group knows WHICH records it stands for — what a record added there is linked to', combo.value.kind === 'links' && combo.value.ids.join() === 'ep10,ep2', JSON.stringify(combo.value));
+  const gBack: ViewField = { id: randomUUID(), key: 'works', type: 'backlink' };
+  const gLook: ViewField = { id: randomUUID(), key: 'worknames', type: 'lookup' };
+  const byBack = groupRows(gRecs, [...gFields, gBack], [gBack.id], gLabels, gIds);
+  check('grouped by a BACKLINK: the same set in another order is still ONE group, its label sorted (c and e together)',
+    shape(byBack) === '>Ep 2(1) a >Ep 2, Ep 10(2) c e >Ep 10(1) b >(empty)(1) d', shape(byBack));
+  check('…and without ids supplied (or by a LOOKUP) the sorted labels do the same',
+    shape(groupRows(gRecs, [...gFields, gBack], [gBack.id], gLabels)) === shape(byBack) && shape(groupRows(gRecs, [...gFields, gLook], [gLook.id], gLabels)) === shape(byBack));
   check('a multi-select groups by its SET, whatever order it was ticked in', shape(groupRows(gRecs, gFields, [gTags.id])) === '>x, y(2) a b >(empty)(3) c d e', shape(groupRows(gRecs, gFields, [gTags.id])));
   check('a checkbox has exactly two groups — unticked is a value, not "empty"', shape(groupRows(gRecs, gFields, [gOk.id])) === '>checked(2) b c >unchecked(3) a d e', shape(groupRows(gRecs, gFields, [gOk.id])));
 
