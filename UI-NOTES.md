@@ -363,6 +363,16 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
 
 ## Needs eyes (built, tested headlessly, never SEEN)
 
+- **Copy card settings from… (Dec 11).** The `cards: …` chip's menu on the canvas bar
+  has a select listing every OTHER group's shared settings ("Boards canvases") and
+  every single canvas that keeps its own ("Ep 103 · Works"). Picking one asks first
+  (naming the source, which tables' cards change, and where it lands), then MERGES:
+  a card table the source sets up takes its fields, pins and colour rules from there
+  as a unit; other card tables stay; hide-empty and ring/glow follow the source. A
+  one-time copy, one Ctrl+Z, written to the group when the canvas shares and to the
+  canvas when it keeps its own. "New records here" and stacks are never copied.
+  Look at: the select's look inside the menu on both themes, and the confirm's wording.
+  Rules: `contract/canvasConfig.ts` `mergeLook`; tests L6 / S4 in `test/canvaslook*.ts`.
 - **The Log, and one rule for notices (Nov 16).** Sidebar footer → **Log** (above
   Settings): every notice and every store error, newest first, kept in this browser
   (500 lines) across reloads; a red count = warnings/errors since you last opened it.

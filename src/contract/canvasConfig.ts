@@ -194,6 +194,57 @@ export function promoteLook(canvasId: string, config: unknown, homeTableId: stri
   ];
 }
 
+/* ── COPYING a look from another group (Dec 11, 2026) ───────────────────────────
+   "The Boards canvases should show Files cards the way the Works canvases do."
+   A ONE-TIME copy, never a link: nothing follows the source afterwards (a live link
+   would be a third level of inheritance on top of shared and own).
+
+   It MERGES, per card table. A look is keyed by the table of the CARD (Files cards,
+   Edits cards…), and two groups rarely place the same tables: a Boards group may have
+   set up Computers cards that no Works canvas ever needed, and a copy that wiped those
+   would be a trap. So:
+
+     a card table the source says anything about (fields, pins or rules)
+         → all three are taken from the source, as a unit: its cards then read
+           exactly as they do there (a pin the target had on it does not survive)
+     any other card table → left as it was
+     hideEmpty, glow      → the source's (they are one switch for the whole look)
+
+   Never copied, because a look never holds them: `defaults` ("New records here") and
+   `stacks` — the settings that say what THIS canvas is about. */
+
+/** The card tables a look says anything about. */
+export function lookTables(look: unknown): string[] {
+  const l = lookPart(look);
+  return [...new Set([...Object.keys(l.cardFields ?? {}), ...Object.keys(l.pinnedFields ?? {}), ...Object.keys(l.rules ?? {})])];
+}
+
+/** `into` after a copy from `from` — see the rules above. Pure; neither is changed. */
+export function mergeLook(into: unknown, from: unknown): CanvasLook {
+  const a = lookPart(into), b = lookPart(from);
+  const out: Record<string, unknown> = {};
+  for (const k of ['cardFields', 'pinnedFields', 'rules'] as const) {
+    const m: Record<string, unknown> = { ...(a[k] ?? {}) };
+    for (const t of lookTables(b)) {
+      const v = b[k]?.[t];
+      // an empty field list is a choice ("title only"); empty pins or rules are just none
+      if (v && (v.length || k === 'cardFields')) m[t] = v; else delete m[t];
+    }
+    out[k] = m;
+  }
+  out.hideEmpty = b.hideEmpty;
+  out.glow = b.glow;
+  return lookPart(out);
+}
+
+/**
+ * "Copy card settings from…": ONE mutation, written wherever this canvas's look
+ * lives (its home table when it shares, itself when it keeps its own) — so one Ctrl+Z.
+ */
+export function copyLook(canvasId: string, config: unknown, homeTableId: string | null, tableLook: unknown, from: unknown) {
+  return lookEdit(canvasId, config, homeTableId, tableLook, (l) => mergeLook(l, from));
+}
+
 /** The colour rules of `tableId` on this canvas, in order; [] when it has none. */
 export function rulesFor(config: unknown, tableId: string): ColorRule[] {
   const parsed = CanvasConfig.safeParse(config ?? {});

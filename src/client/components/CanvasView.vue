@@ -63,6 +63,20 @@
           <button class="look-act" :disabled="!homeTableId" @click="makeLookShared">Make these the shared settings</button>
         </template>
         <button v-else class="look-act" @click="useOwnLook">Use only on this canvas</button>
+        <!-- COPY from another group, or from one canvas that keeps its own (contract
+             `mergeLook`): a one-time copy INTO wherever this canvas's settings live. A
+             select, so a long list of sources costs the bar nothing. -->
+        <select class="look-act look-copy" :disabled="!lookSources.groups.length && !lookSources.canvases.length"
+                :title="lookSources.groups.length || lookSources.canvases.length ? `Copy fields, pins, empty fields and colour rules from elsewhere into ${lookWhere}` : 'Nothing to copy from yet — no other group of canvases, and no single canvas, has card settings of its own'"
+                @change="copyLookFrom(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
+          <option value="">Copy card settings from…</option>
+          <optgroup v-if="lookSources.groups.length" label="Shared settings">
+            <option v-for="s in lookSources.groups" :key="s.key" :value="s.key">{{ s.name }}</option>
+          </optgroup>
+          <optgroup v-if="lookSources.canvases.length" label="A single canvas">
+            <option v-for="s in lookSources.canvases" :key="s.key" :value="s.key">{{ s.name }}</option>
+          </optgroup>
+        </select>
         <p class="legend-note">“New records here” and stacks always belong to this canvas alone.</p>
       </div>
       <!-- HIDE EMPTY: cards leave out the rows that have no value (contract/canvasConfig.ts).
@@ -449,7 +463,7 @@ import { choicesOf } from '../../contract/values';
 import type { ArrowLink } from './ArrowLayer.vue';
 import { linkKey } from '../state';
 import { alignRects, bezierPath, distributeRects, rectsIntersect, type AlignMode, type AnchorSide, type Placed, type Point } from '../canvas/geometry';
-import { CanvasConfig, attachLook, cardFieldsFor, detachLook, glowOf, hidesEmpty, lookEdit, lookOf, ownsLook, pinnedFieldsFor, promoteLook, rulesFor, type CanvasLook } from '../../contract/canvasConfig';
+import { CanvasConfig, attachLook, cardFieldsFor, copyLook, detachLook, glowOf, hasLook, hidesEmpty, lookEdit, lookOf, lookPart, lookTables, ownsLook, pinnedFieldsFor, promoteLook, rulesFor, type CanvasLook } from '../../contract/canvasConfig';
 import { legendOf, paintsOf, type ColorRule, type Paints } from '../../contract/colorRules';
 import ColorRules from './ColorRules.vue';
 import { timelineStrip } from '../../contract/timelineStrip';
@@ -538,6 +552,41 @@ async function makeLookShared() {
   for (const m of promoteLook(props.canvasId, canvasConfig.value, homeTableId.value)) store.mutate(m);
 }
 const labelOf = (r: RecordRow) => labelFrom(r.data, labelKeys.value.get(r.table_id), r.id.slice(0, 8));
+
+/* COPY FROM (contract `mergeLook`, Dec 11 2026). The sources: every OTHER group's
+   shared settings (a table whose records have canvases and that has a look), and
+   every other single canvas that keeps its own. This canvas's own group is offered
+   only when the canvas keeps its own — copying a look onto itself is nothing. */
+interface LookSource { key: string; name: string; phrase: string; look: CanvasLook }
+const lookSources = computed(() => {
+  const groups: LookSource[] = [], canvases: LookSource[] = [];
+  for (const t of store.state.tables.values()) {
+    if (!hasCanvases(t) || !hasLook(t.canvas_look)) continue;
+    if (t.id === homeTableId.value && !ownLook.value) continue;
+    groups.push({ key: `t:${t.id}`, name: `${t.name} canvases`, phrase: `every ${t.name} canvas`, look: lookPart(t.canvas_look) });
+  }
+  for (const c of store.state.canvases.values()) {
+    if (c.id === props.canvasId || !ownsLook(c.config) || !hasLook(c.config)) continue;
+    const rec = store.state.records.get(c.id);
+    if (!rec) continue;
+    const table = store.state.tables.get(rec.table_id)?.name;
+    canvases.push({ key: `c:${c.id}`, name: table ? `${labelOf(rec)} · ${table}` : labelOf(rec), phrase: `the canvas “${labelOf(rec)}”`, look: lookPart(c.config) });
+  }
+  const byName = (a: LookSource, b: LookSource) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  return { groups: groups.sort(byName), canvases: canvases.sort(byName) };
+});
+const listOf = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+async function copyLookFrom(key: string) {
+  const src = [...lookSources.value.groups, ...lookSources.value.canvases].find((s) => s.key === key);
+  lookOpen.value = false;
+  if (!src) return;
+  // Say WHICH cards change: only the tables the source says anything about (and that still exist).
+  const names = lookTables(src.look).map((id) => store.state.tables.get(id)?.name).filter((n): n is string => !!n).sort();
+  const cards = names.length ? `${listOf(names)} cards will show the fields, pins and colour rules they have there; cards of other tables keep what they have now.` : 'It sets no fields, pins or colour rules for any table, so those stay as they are.';
+  if (!await confirmDialog({ title: `Copy card settings from ${src.phrase}?`, okText: 'Copy them',
+    body: `${cards} Hiding empty fields and the ring/glow follow the source too. This changes ${lookWhere.value}. It is a one-time copy — later changes there do not follow — and “New records here” and stacks are not touched. Ctrl+Z undoes it.` })) return;
+  for (const m of copyLook(props.canvasId, canvasConfig.value, homeTableId.value, tableLook.value, src.look)) store.mutate(m);
+}
 
 function rowFor(rec: RecordRow, f: FieldRow): CardRow {
   if (f.type === 'link' || f.type === 'lookup' || f.type === 'backlink') {
@@ -2604,6 +2653,7 @@ onUnmounted(() => {
 .look-act { text-align: left; background: var(--bg-app); border: 1px solid var(--border-main); color: inherit; border-radius: 4px; padding: 5px 8px; font: inherit; cursor: pointer; }
 .look-act:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .look-act:disabled { opacity: 0.5; cursor: default; }
+.look-copy { width: 100%; }
 .canvas-controls .colour.active { color: var(--accent); }
 .colour-pop {
   position: absolute; top: calc(100% + 4px); left: 12px; z-index: 60; width: 560px; max-width: calc(100vw - 24px); padding: 8px;

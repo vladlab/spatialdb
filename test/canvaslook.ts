@@ -7,10 +7,11 @@
  *   L3  where an edit is written, and that it leaves defaults and stacks alone
  *   L4  detach, attach, promote
  *   L5  the migration's test (hasLook) and the mutation's validation
+ *   L6  copying a look from another group: the merge, and where it is written
  */
 import { randomUUID } from 'node:crypto';
 import {
-  CanvasConfig, CanvasLook, lookOf, lookPart, hasLook, ownsLook, lookTarget, lookEdit, detachLook, attachLook, promoteLook,
+  CanvasConfig, CanvasLook, lookOf, lookPart, hasLook, ownsLook, lookTarget, lookEdit, detachLook, attachLook, promoteLook, mergeLook, lookTables, copyLook,
   withoutLook, cardFieldsFor, hidesEmpty, pinnedFieldsFor, glowOf, rulesFor,
 } from '../src/contract/canvasConfig.js';
 import { Mutation } from '../src/contract/mutations.js';
@@ -88,6 +89,34 @@ check('table.update { canvasLook: null } validates (clear)', Mutation.safeParse(
 check('a look may not carry defaults (they are per canvas)', !Mutation.safeParse({ type: 'table.update', id: works, canvasLook: { defaults: [def] } }).success);
 check('a look\'s glow is checked', !Mutation.safeParse({ type: 'table.update', id: works, canvasLook: { glow: 'neon' } }).success);
 check('canvas.update { config: { ownLook } } validates', Mutation.safeParse({ type: 'canvas.update', id: canvasId, config: { cardFields: {}, ownLook: true } }).success);
+
+console.log('\nL6. Copying from another group (a one-time MERGE, per card table)');
+const edits = randomUUID(), computers = randomUUID(), eName = randomUUID(), cRoom = randomUUID();
+const rule = { id: 'r1', when: [], tint: 'green', paint: 'row' };
+const target: CanvasLook = {
+  cardFields: { [files]: [fSize], [computers]: [cRoom] }, pinnedFields: { [files]: [fSize], [computers]: [cRoom] },
+  rules: { [files]: [rule as never] }, hideEmpty: true, glow: 'ring',
+};
+const source: CanvasLook = { cardFields: { [files]: [fCodec, fStatus], [edits]: [] }, pinnedFields: { [edits]: [eName] } };
+const merged = mergeLook(target, source);
+check('lookTables: every card table the look says anything about', same(lookTables(source).sort(), [files, edits].sort()) && same(lookTables(null), []));
+check('a card table the source sets: its fields are the source\'s', same(merged.cardFields?.[files], [fCodec, fStatus]));
+check('…as a UNIT: the target\'s pins and rules on that table do not survive', merged.pinnedFields?.[files] === undefined && merged.rules === undefined);
+check('a card table only the source has arrives whole — an empty field list is a choice and is kept', same(merged.cardFields?.[edits], []) && same(merged.pinnedFields?.[edits], [eName]));
+check('a card table the source says nothing about is left alone', same(merged.cardFields?.[computers], [cRoom]) && same(merged.pinnedFields?.[computers], [cRoom]));
+check('hide-empty and the glow follow the source (here: both off)', merged.hideEmpty === undefined && merged.glow === undefined);
+check('…and on, when the source has them on', mergeLook({}, { hideEmpty: true, glow: 'ring' }).hideEmpty === true && mergeLook({}, { glow: 'ring' }).glow === 'ring');
+check('copying an empty look only switches hide-empty and the glow off', same(mergeLook(target, {}), { cardFields: target.cardFields, pinnedFields: target.pinnedFields, rules: target.rules }));
+check('copying into nothing gives the source', same(mergeLook(null, source), source));
+check('neither side is changed', same(target.cardFields?.[files], [fSize]) && same(source.cardFields?.[files], [fCodec, fStatus]));
+check('the result validates as a look', CanvasLook.safeParse(merged).success);
+const c1 = copyLook(canvasId, sharing, works, target, source);
+check('into a sharing canvas → ONE table.update on its home table, the merge', c1.length === 1 && c1[0].type === 'table.update' && c1[0].id === works && same(c1[0].canvasLook, merged));
+const c2 = copyLook(canvasId, { ...own, stacks: [] }, works, target, source);
+check('into an own-look canvas → ONE canvas.update; its defaults and stacks untouched, the table\'s look ignored',
+  c2.length === 1 && c2[0].type === 'canvas.update' && c2[0].config.ownLook === true && same(c2[0].config.defaults, [def]) && same(c2[0].config.stacks, [])
+  && same(c2[0].config.cardFields, { [files]: [fCodec, fStatus], [edits]: [] }) && c2[0].config.hideEmpty === undefined);
+check('…and both validate as mutations', Mutation.safeParse(c1[0]).success && Mutation.safeParse(c2[0]).success);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

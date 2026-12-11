@@ -6,6 +6,8 @@
  *   S2  migration    sql/023's update ticks ownLook on exactly the canvases that had a look
  *   S3  the app      a change on one Work's canvas shows on another; "use only on this
  *                    canvas" stops that; promote and attach; Ctrl+Z undoes promote whole
+ *   S4  copy from    another group's shared settings, or one canvas's own, merged into
+ *                    wherever this canvas's settings live; confirm, cancel, one Ctrl+Z
  */
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -116,6 +118,55 @@ async function main() {
     await w.findAll('.look-pop .look-act').find((b: any) => b.text() === 'Use the shared settings')!.trigger('click');
     check('"use the shared settings" (after asking): back to the table\'s look', await until(() => chip().text() === 'cards: shared · Works' && hideBtn().classes().includes('active'))
       && nav.dialogs.seen.some((t) => t.startsWith('Use the shared card settings')));
+
+    console.log('\nS4. Copy card settings from…');
+    // Here: Works shares { hideEmpty }, Ep 102 is open and shares. Add a second GROUP
+    // (Boards, with a look for Files cards) and a single canvas that keeps its own (Ep 103).
+    const tBoards = randomUUID(), fBoardName = randomUUID(), board1 = randomUUID();
+    const more = await post([
+      { type: 'table.create', id: tBoards, name: 'Boards', kind: 'canvas' },
+      { type: 'field.create', id: fBoardName, tableId: tBoards, name: 'Name', key: 'name', fieldType: 'text' }, pos(fBoardName, 0),
+      { type: 'record.create', id: board1, tableId: tBoards, data: { name: 'Overview' } },
+      { type: 'table.update', id: tBoards, canvasLook: { cardFields: { [tFiles]: [fNote] }, pinnedFields: { [tFiles]: [fNote] } } },
+      { type: 'canvas.update', id: ep103, config: { cardFields: { [tFiles]: [fCodec] }, glow: 'ring', ownLook: true } },
+    ]);
+    check('fixture accepted', more.status === 200, (await more.text()).slice(0, 300));
+    const copySel = () => w.find('.look-pop .look-copy');
+    const options = () => copySel().findAll('option').map((o: any) => o.text());
+    const worksLook = async () => (await one(`select canvas_look from tables where id = $1`, [tWorks])).canvas_look;
+    const j = (v: unknown) => JSON.stringify(v);
+    await chip().trigger('click');
+    check('the menu offers the other group and the single canvas that keeps its own', await until(() => copySel().exists() && options().includes('Boards canvases') && options().includes('Ep 103 · Works'), 8000), copySel().exists() ? options().join(' | ') : 'no select');
+    check('…not this canvas\'s own group while it shares, and not canvases that share', !options().includes('Works canvases') && !options().some((o: string) => o.startsWith('Ep 101')));
+
+    nav.dialogs.cancelNext = true;
+    const seen0 = nav.dialogs.seen.length;
+    await copySel().setValue(`t:${tBoards}`);
+    check('it asks first, naming the source and which cards change', await until(() => nav.dialogs.seen.length > seen0) && nav.dialogs.seen.at(-1) === 'Copy card settings from every Boards canvas?'
+      && /Files cards will show/.test(nav.dialogs.bodies.at(-1)!) && /every Works canvas/.test(nav.dialogs.bodies.at(-1)!), `${nav.dialogs.seen.at(-1)} — ${nav.dialogs.bodies.at(-1)}`);
+    await sleep(300);
+    check('Cancel writes nothing', j(await worksLook()) === j({ hideEmpty: true }));
+
+    await chip().trigger('click');
+    await copySel().setValue(`t:${tBoards}`);
+    const copied = (await untilDb(`select canvas_look from tables where id = '${tWorks}'`, (r) => !!r[0].canvas_look?.cardFields))[0].canvas_look;
+    check('from a group, on a sharing canvas: written to the home TABLE — Files fields and pins as on Boards', j(copied.cardFields) === j({ [tFiles]: [fNote] }) && j(copied.pinnedFields) === j({ [tFiles]: [fNote] }));
+    check('…hide-empty follows the source (off there)', copied.hideEmpty === undefined && await until(() => !hideBtn().classes().includes('active')));
+    check('…the canvas itself still shares, and the source is unchanged', !(await one(`select config from canvases where id = $1`, [ep102])).config.ownLook
+      && j((await one(`select canvas_look from tables where id = $1`, [tBoards])).canvas_look.cardFields) === j({ [tFiles]: [fNote] }));
+    win.dispatchEvent(new (win as any).KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+    check('ONE Ctrl+Z undoes the copy', (await untilDb(`select canvas_look from tables where id = '${tWorks}'`, (r) => j(r[0].canvas_look) === j({ hideEmpty: true }))).length === 1);
+
+    await chip().trigger('click');
+    await w.findAll('.look-pop .look-act').find((b: any) => b.text() === 'Use only on this canvas')!.trigger('click');
+    await until(() => chip().text() === 'cards: this canvas only');
+    await chip().trigger('click');
+    check('a canvas that keeps its own may copy from its own group too', await until(() => options().includes('Works canvases')), options().join(' | '));
+    await copySel().setValue(`c:${ep103}`);
+    const c = (await untilDb(`select config from canvases where id = '${ep102}'`, (r) => r[0].config?.glow === 'ring'))[0].config;
+    check('from a single canvas, on an own-look canvas: written to THIS canvas only', c.ownLook === true && j(c.cardFields) === j({ [tFiles]: [fCodec] }) && c.glow === 'ring' && !c.hideEmpty
+      && nav.dialogs.seen.at(-1) === 'Copy card settings from the canvas “Ep 103”?' && /this canvas only/.test(nav.dialogs.bodies.at(-1)!));
+    check('…the table\'s shared look is not touched', j(await worksLook()) === j({ hideEmpty: true }));
   } finally {
     console.log(`\n${pass} passed, ${fail} failed\n`);
     await ui.close();
