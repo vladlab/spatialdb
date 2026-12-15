@@ -363,6 +363,17 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
 
 ## Needs eyes (built, tested headlessly, never SEEN)
 
+- **A new stack starts from the canvas's context (Dec 14).** Right-click → "New stack
+  here…" now asks WHICH TABLE as swatches (like "New record here, in…"), and the editor
+  opens with the filter already holding what a new record here would be linked to —
+  the project scope, the defaults bar, a Work canvas's own Work — each line marked
+  "from this canvas" and removable. They are stored as ordinary lines. A stack's BAR
+  reads only its own lines ("Status is todo"); the whole filter is its tooltip and in
+  its menu. Existing stacks whose lines match the canvas's context read shorter too.
+  To look at: the "from this canvas" tag's place on a filter line (it sits before the
+  ×); the swatch menu when there are many tables; the toolbar's "+ stack" still opens
+  the editor with the table select (it pre-fills once a table is chosen).
+
 - **Stack its … here (Dec 14).** A card's right-click menu offers one entry per
   relation that can hold several records ("Stack its Files here" on a Batch card):
   the stack is made at once under the card (beside it when the card is itself in a

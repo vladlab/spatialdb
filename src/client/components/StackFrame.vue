@@ -20,7 +20,7 @@
       <div class="stack-text">
         <div class="stack-name">
           <span v-if="!name" class="stack-table">{{ tableName }}</span>
-          <span class="stack-label" :class="{ auto: !name }" :title="name ? `${tableName} · ${description}` : description">{{ name || (about ? `${about.fieldName} is` : description) }}</span>
+          <span class="stack-label" :class="{ auto: !name }" :title="name ? `${tableName} · ${full ?? description}` : full ?? description">{{ name || (about ? `${about.fieldName} is` : description) }}</span>
           <!-- The record this stack is ABOUT, as the pill it is everywhere else: double-click opens it. -->
           <button v-if="about" class="stack-about" :title="`${about.label} — double-click to open`" @dblclick.stop="$emit('open-about', about.recordId)">{{ about.label }}</button>
           <span class="stack-n" :title="`${count} card${count === 1 ? '' : 's'} match`">{{ count }}</span>
@@ -47,8 +47,10 @@ const props = defineProps<{
   tableName: string;
   color: string;
   name?: string;
-  /** The filter, read aloud (contract/canvasStack.ts `describeFilters`). */
+  /** The stack's OWN filter lines, read aloud (contract/canvasStack.ts `describeFilters`, `specificFilters`). */
   description: string;
+  /** The whole filter, the canvas's context included: the tooltip. */
+  full?: string;
   /** Cards in the stack that match; the total the filter matched (over the cap, these differ). */
   count: number;
   total: number;

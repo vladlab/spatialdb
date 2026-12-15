@@ -15,6 +15,9 @@
  *   S6  DEALT FROM A CARD: "Stack its Deliverables here" on a Work's card makes the
  *       stack under it, about that record (its bar wears the record as a pill, which
  *       opens it); asked again, it goes to the stack that is there; one Ctrl+Z
+ *   S7  A NEW STACK STARTS FROM THE CANVAS'S CONTEXT: the menu asks which table (as
+ *       swatches), the editor opens with the canvas's default already a filter line,
+ *       marked "from this canvas"; the bar reads only the stack's own lines
  *
  * happy-dom has no layout: the canvas's rectangle is faked (800×600 at 0,0) so world
  * coordinates are real, as the other canvas suites do.
@@ -23,8 +26,8 @@ import { randomUUID } from 'node:crypto';
 import { mountApp, sleep } from './uiHarness.js';
 import { boardsTableMutations } from './harness.js';
 import { applyView, type ViewField, type ViewRecord } from '../src/contract/views.js';
-import { STACK_HEAD_H, STACK_MAX, STACK_MIN_W, STACK_PAD, STACK_GAP, describeFilters, stackAbout, stackCensus, stackDropLinks, stackLayout, stackOffers } from '../src/contract/canvasStack.js';
-import { CanvasConfig } from '../src/contract/canvasConfig.js';
+import { STACK_HEAD_H, STACK_MAX, STACK_MIN_W, STACK_PAD, STACK_GAP, describeFilters, isContextLine, specificFilters, stackAbout, stackCensus, stackDropLinks, stackLayout, stackOffers } from '../src/contract/canvasStack.js';
+import { CanvasConfig, stackContextFilters } from '../src/contract/canvasConfig.js';
 
 let pass = 0, fail = 0;
 function check(label: string, ok: boolean, detail = '') {
@@ -112,6 +115,23 @@ function pure() {
       JSON.stringify(offers(edits)) === JSON.stringify([{ via: fInputs.id, tableId: files, fieldId: bUsedIn.id }, { via: fOut.id, tableId: files, fieldId: bOutOf.id }]));
     check('a File card: the edits it is used in — not its single Batch, not the one edit it is the output of, not a junction',
       JSON.stringify(offers(files)) === JSON.stringify([{ via: bUsedIn.id, tableId: edits, fieldId: fInputs.id }]));
+  }
+
+  // The canvas's context, as filter lines — and a stack's own lines.
+  {
+    const files = id(), works2 = id(), projects = id();
+    const lf = (table_id: string, target: string, extra: Record<string, unknown> = {}) => ({ id: id(), name: 'x', table_id, type: 'link', options: { target_table_id: target, ...extra } });
+    const fProj = lf(files, projects, { membership: true }), fW = lf(files, works2), fW1 = lf(works2, projects), fAmbA = lf(projects, works2), fAmbB = lf(projects, works2);
+    const all = [fProj, fW, fW1, fAmbA, fAmbB];
+    const duke = id(), ep = id();
+    const ctx = stackContextFilters(all, files, { scope: { fieldId: fProj.id, recordId: duke }, defaults: [{ tableId: works2, recordId: ep }, { tableId: projects, recordId: duke }] });
+    check('the context of a Files stack: the scope\'s line, then the default it has a link for — the same record never twice',
+      JSON.stringify(ctx) === JSON.stringify([{ fieldId: fProj.id, op: 'is', value: duke }, { fieldId: fW.id, op: 'is', value: ep }]));
+    check('…a table with no link to a default, or two to choose from: no line', stackContextFilters(all, projects, { defaults: [{ tableId: works2, recordId: ep }, { tableId: files, recordId: id() }] }).length === 0);
+    const own = { fieldId: fStatus.id, op: 'eq' as const, value: 'done' };
+    check('a stack\'s OWN lines are the ones that are not the canvas\'s context', JSON.stringify(specificFilters([...ctx, own], ctx)) === JSON.stringify([own]) && isContextLine(ctx[1], ctx) && !isContextLine(own, ctx));
+    check('…a stack that is nothing but context keeps them all (a bar must say something)', specificFilters(ctx, ctx).length === 2);
+    check('…a line for another record of the same field is the stack\'s own', specificFilters([{ ...ctx[1], value: id() }, own], ctx).length === 2);
   }
 
   // The label.
@@ -376,6 +396,43 @@ async function main() {
     const dealt = frames().find((x: any) => x.find('.stack-about').exists() && x.find('.stack-about').text() === 'Ep 101')!;
     await dealt.find('.stack-about').trigger('dblclick');
     check('double-click the pill on the bar: the record it is about comes up', await until(() => w.find('.ex').exists() && w.find('.ex').text().includes('Ep 101'), 4000), w.find('.ex')?.text?.().slice(0, 80));
+    await w.find('.canvas-container').trigger('keydown', { key: 'Escape' });
+
+    /* ───────────────────────────────────────────────────────────────────── */
+    console.log('\nS7. A new stack starts from the canvas\'s context');
+    // The client's own saves (the stack dealt in S6) must have landed first, or its queued update would replace this one.
+    await untilDb(`select jsonb_array_length(config->'stacks') as n from canvases where id = '${board}'`, (r) => r[0]?.n === frames().length, 6000);
+    await sleep(500);
+    const cfgNow = (await pool.query(`select config from canvases where id = $1`, [board])).rows[0].config;
+    const withDefault = await post([{ type: 'canvas.update', id: board, config: { ...cfgNow, defaults: [{ tableId: tWorks, recordId: ep102 }] } }]);
+    check('the canvas is given a default: new records here are linked to Ep 102', withDefault.status === 200, (await withDefault.text()).slice(0, 200));
+    check('…the bar shows it', await until(() => w.find('.defaults-bar').text().includes('Ep 102'), 6000), w.find('.defaults-bar')?.text());
+    const before7 = frames().length;
+    await w.find('.canvas-container').trigger('contextmenu', { clientX: 700, clientY: 560 });
+    await until(() => menu().exists() && menu().find('.new-stack-here').exists(), 4000);
+    await menu().find('.new-stack-here').trigger('click');
+    check('"New stack here…" asks WHICH TABLE, as swatches', await until(() => menu().exists() && menu().findAll('.stack-of').length >= 2, 4000) && menu().findAll('.stack-of').some((b: any) => b.text() === 'Deliverables'), menu()?.text());
+    await menu().findAll('.stack-of').find((b: any) => b.text() === 'Deliverables')!.trigger('click');
+    check('the editor opens with that table chosen and the canvas\'s default already a filter line, marked',
+      await until(() => ed().exists() && ed().findAll('.filter-lines .line').length === 1, 4000)
+        && (ed().find('.stack-table').element as HTMLSelectElement).value === tDelivs && ed().find('.filter-lines .line .line-tag').text() === 'from this canvas'
+        && await until(() => ed().find('.preview-line').text().includes('1 record matches'), 4000), ed()?.text().slice(0, 300));
+    await ed().find('.add-filter').trigger('click');
+    await until(() => ed().findAll('.filter-lines .line').length === 2);
+    const l2 = () => ed().findAll('.filter-lines .line')[1];
+    await l2().findAll('select')[0].setValue(fStatus);
+    await until(() => l2().findAll('select').length >= 3);
+    await l2().findAll('select')[1].setValue('eq');
+    await l2().findAll('select')[2].setValue('todo');
+    check('a line added by hand is not marked', await until(() => ed().findAll('.filter-lines .line .line-tag').length === 1) && !l2().find('.line-tag').exists());
+    await ed().find('.stack-ok').trigger('click');
+    check('Make stack: its bar reads only its OWN line — the context is true of everything here',
+      await until(() => frames().length === before7 + 1, 4000) && await until(() => frames().some((f: any) => f.find('.stack-label').text() === 'Status is todo'), 4000), frames().map((f: any) => f.find('.stack-label').text()).join(' | '));
+    const own7 = frames().find((f: any) => f.find('.stack-label').text() === 'Status is todo')!;
+    check('…and it is about no one record (two lines are stored)', !own7.find('.stack-about').exists()
+      && (await untilDb(`select jsonb_array_length(s->'filters') as n from canvases c, jsonb_array_elements(c.config->'stacks') s where c.id = '${board}' order by 1 desc limit 1`, (r) => r[0]?.n === 2)).length === 1);
+    await own7.trigger('contextmenu', { clientX: 20, clientY: 20 });
+    check('…its menu still reads the whole filter', await until(() => menu().exists() && menu().find('.stack-ctx-filter').exists(), 4000) && menu().find('.stack-ctx-filter').text() === 'Work is Ep 102 · Status is todo', menu()?.text());
     await w.find('.canvas-container').trigger('keydown', { key: 'Escape' });
   } finally {
     await ui.close();

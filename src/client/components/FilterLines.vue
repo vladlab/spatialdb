@@ -29,6 +29,7 @@
         </select>
         <input v-else :type="inputType(f.fieldId)" :value="f.value ?? ''" placeholder="value…" @change="patchValue(i, val($event))" />
       </template>
+      <span v-if="tagOf?.(f)" class="line-tag">{{ tagOf(f) }}</span>
       <button class="x" title="Remove this condition" @click="emit('update:filters', filters.filter((_, j) => j !== i))">×</button>
     </div>
     <button v-if="filterable.length || extraFilterable.length" class="ghost add-filter" @click="add">+ filter…</button>
@@ -49,6 +50,8 @@ const props = defineProps<{
   store: Store; tableId: string; filters: Filters;
   /** A second table whose fields may be named too — a report level's PAIR (its junction), listed after the table's own. */
   extraTableId?: string;
+  /** A small word after a line saying where it came from ("from this canvas") — a new stack's pre-filled lines. */
+  tagOf?: (f: Filters[number]) => string | undefined;
   /** The line under the list; '' for none. */
   note?: string;
 }>();
@@ -103,6 +106,7 @@ function patchValue(i: number, raw: string) {
 .line { display: flex; gap: 4px; align-items: center; }
 .line select, .line input { font: inherit; font-size: 12px; background: var(--bg-app); color: inherit; border: 1px solid var(--border-main); border-radius: 4px; padding: 2px 4px; min-width: 0; }
 .line input { flex: 1; }
+.line-tag { flex: none; color: var(--text-faint); font-size: 10.5px; white-space: nowrap; }
 .x { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0 4px; font: inherit; }
 .x:hover { color: var(--danger); }
 .ghost { align-self: flex-start; background: none; border: 1px dashed var(--border-main); color: var(--text-muted); border-radius: 4px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 11px; }

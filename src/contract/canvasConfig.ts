@@ -300,6 +300,26 @@ interface LinkFieldLike { id: string; name: string; table_id: string; type: stri
  *                                     which table and which fields, so an admin can
  *                                     tick "membership" on the right one.
  */
+/**
+ * The canvas's context as the FILTER LINES of a stack of `tableId` (canvasStack.ts has
+ * the why): the scope's membership link, then one line per default this table has a
+ * link for — by `defaultLinkField`, so a stack starts filtered by exactly what a new
+ * record here would be linked to; an ambiguous or absent link gives no line.
+ */
+export function stackContextFilters(
+  fields: Iterable<LinkFieldLike>, tableId: string,
+  context: { scope?: { fieldId: string; recordId: string } | null; defaults: Array<{ tableId: string; recordId: string }> },
+): Array<{ fieldId: string; op: 'is'; value: string }> {
+  const all = [...fields], out: Array<{ fieldId: string; op: 'is'; value: string }> = [];
+  const want = (fieldId: string, value: string) => { if (!out.some((l) => l.fieldId === fieldId && l.value === value)) out.push({ fieldId, op: 'is', value }); };
+  if (context.scope) want(context.scope.fieldId, context.scope.recordId);
+  for (const d of context.defaults) {
+    const via = defaultLinkField(all, tableId, d.tableId);
+    if (via && 'field' in via) want(via.field.id, d.recordId);
+  }
+  return out;
+}
+
 export function defaultLinkField<F extends LinkFieldLike>(
   fields: Iterable<F>, tableId: string, targetTableId: string,
 ): { field: F } | { ambiguous: F[] } | null {

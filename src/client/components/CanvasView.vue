@@ -163,7 +163,7 @@
                   @add="linkPickChoose" @create="linkPickCreate" @done="linkPick = null" />
     </div>
     <!-- MAKING OR EDITING A STACK: its own dialog, with a preview of what the filter matches. -->
-    <StackEditor v-if="stackEdit" :key="stackEdit.def.id" :store="store" :canvas-id="canvasId" :initial="stackEdit.def" :editing="stackEdit.editing" @save="saveStack" @cancel="stackEdit = null" />
+    <StackEditor v-if="stackEdit" :key="stackEdit.def.id" :store="store" :canvas-id="canvasId" :initial="stackEdit.def" :editing="stackEdit.editing" :context-for="(t: string) => contextFor(t)" @save="saveStack" @cancel="stackEdit = null" />
     <!-- A JUNCTION drag (sql/016) let go: on a card of the other table, the pair's status
          is picked here and the row made; on empty canvas, the other end is picked first
          (the same editor, with its picker) and placed where the drop was. The div is only
@@ -390,7 +390,8 @@
         <p v-if="!tablesForCreate.length" class="ctx-note">No tables yet — make one in the table tab.</p>
         <template v-if="menu.kind === 'canvas'">
           <hr />
-          <button class="new-stack-here" @click="menuDo((m) => newStack({ x: m.wx, y: m.wy }))">New stack here…</button>
+          <!-- Which table first, as swatches like "New record here, in…": the editor then opens already filtered by this canvas's context. -->
+          <button class="new-stack-here" @click="stackTables.length > 1 ? (menu = { ...menu, kind: 'stack-table' }) : menuDo((m) => newStack({ x: m.wx, y: m.wy }))">New stack here…</button>
           <button @click="menuDo(() => fitAll())">Fit everything (Shift+Z)</button>
         </template>
       </template>
@@ -401,7 +402,7 @@
         <div class="ctx-head">{{ stackFrameOf(menu.stackId)?.name || stackFrameOf(menu.stackId)?.description }}</div>
         <!-- The whole story, whatever the bar shows: the table, the filter read aloud, the count. -->
         <div class="ctx-sub stack-ctx-table">{{ stackFrameOf(menu.stackId)?.tableName }} · {{ stackFrameOf(menu.stackId)?.count }} card{{ stackFrameOf(menu.stackId)?.count === 1 ? '' : 's' }}</div>
-        <div v-if="stackFrameOf(menu.stackId)?.name" class="ctx-sub stack-ctx-filter" :title="stackFrameOf(menu.stackId)?.description">{{ stackFrameOf(menu.stackId)?.description }}</div>
+        <div v-if="stackFrameOf(menu.stackId)?.name || stackFrameOf(menu.stackId)?.full !== stackFrameOf(menu.stackId)?.description" class="ctx-sub stack-ctx-filter" :title="stackFrameOf(menu.stackId)?.full">{{ stackFrameOf(menu.stackId)?.full }}</div>
         <hr />
         <button class="stack-edit-item" @click="menuDo((m) => editStack(m.stackId!))">Edit filter, order, name…</button>
         <button @click="menuDo((m) => toggleStackFold(m.stackId!))">{{ stackFrameOf(menu.stackId)?.collapsed ? 'Unfold' : 'Fold' }} (Tab)</button>
@@ -418,6 +419,13 @@
            on the card even when it is empty, once "hide empty" (the toolbar's switch)
            is on. The list scrolls on its own, so a forty-field table never pushes the
            reset off the bottom. -->
+      <template v-else-if="menu.kind === 'stack-table'">
+        <p class="ctx-title">New stack here, of…</p>
+        <button v-for="t in stackTables" :key="t.id" class="stack-of" :data-table="t.id" @click="menuDo((m) => newStack({ x: m.wx, y: m.wy }, t.id))">
+          <span class="swatch" :style="{ background: colorOf(t.id) }" />{{ t.name }}
+        </button>
+      </template>
+
       <template v-else-if="menu.kind === 'fields'">
         <p class="ctx-title">{{ tableNameOf(menu.recordId!) }} cards {{ ownLook ? 'on this canvas' : `on every ${homeTableName} canvas` }} show</p>
         <div class="ctx-scroll">
@@ -468,7 +476,7 @@ import { choicesOf } from '../../contract/values';
 import type { ArrowLink } from './ArrowLayer.vue';
 import { linkKey } from '../state';
 import { alignRects, bezierPath, distributeRects, rectsIntersect, type AlignMode, type AnchorSide, type Placed, type Point } from '../canvas/geometry';
-import { CanvasConfig, attachLook, cardFieldsFor, copyLook, detachLook, glowOf, hasLook, hidesEmpty, lookEdit, lookOf, lookPart, lookTables, ownsLook, pinnedFieldsFor, promoteLook, rulesFor, type CanvasLook } from '../../contract/canvasConfig';
+import { CanvasConfig, stackContextFilters, attachLook, cardFieldsFor, copyLook, detachLook, glowOf, hasLook, hidesEmpty, lookEdit, lookOf, lookPart, lookTables, ownsLook, pinnedFieldsFor, promoteLook, rulesFor, type CanvasLook } from '../../contract/canvasConfig';
 import { legendOf, paintsOf, type ColorRule, type Paints } from '../../contract/colorRules';
 import ColorRules from './ColorRules.vue';
 import { timelineStrip } from '../../contract/timelineStrip';
@@ -488,7 +496,7 @@ import ArrowLayer from './ArrowLayer.vue';
 import RecordCard from './RecordCard.vue';
 import StackFrame from './StackFrame.vue';
 import StackEditor from './StackEditor.vue';
-import { STACK_MAX, STACK_MIN_W, STACK_PAD, describeFilters, stackAbout, stackCardWidth, stackCensus, stackDropLinks, stackLayout, stackOffers, type StackCensus, type StackDef, type StackLayout } from '../../contract/canvasStack';
+import { STACK_MAX, STACK_MIN_W, STACK_PAD, describeFilters, specificFilters, stackAbout, stackCardWidth, stackCensus, stackDropLinks, stackLayout, stackOffers, type StackCensus, type StackDef, type StackLayout } from '../../contract/canvasStack';
 import { placementKey, recordsOf } from '../state';
 
 const props = defineProps<{ store: Store; canvasId: string; /** The record open in the tray, or '' — its card is marked. */ openRecordId?: string;
@@ -953,7 +961,20 @@ const placedCards = computed(() => {
 });
 
 /** The record a stack is about (contract `stackAbout`), with what its bar prints. */
-const aboutOf = (st: StackDef) => stackAbout(st, fieldsOf(store.state, st.tableId));
+/* THE CANVAS'S CONTEXT as a stack's filter lines (contract `stackContextFilters`): the
+   project scope and what the defaults bar links new records to. `active` = with the
+   bar's switch honoured — what a NEW stack starts with, exactly as a new record would
+   be linked. Reading a bar aloud ignores the switch: a label must not change with it. */
+function contextFor(tableId: string, active = true): StackDef['filters'] {
+  const s = scopeApi?.scope.value, via = s?.kind === 'record' ? scopeApi!.membershipField(tableId) : undefined;
+  return stackContextFilters(store.state.fields.values(), tableId, {
+    scope: via && s?.kind === 'record' ? { fieldId: via.id, recordId: s.id } : null,
+    defaults: active ? activeDefaults.value : allDefaults.value,
+  });
+}
+/** A stack's lines that are its own — not the canvas's context (contract `specificFilters`). */
+const specificOf = (st: StackDef) => specificFilters(st.filters, contextFor(st.tableId, false));
+const aboutOf = (st: StackDef) => stackAbout({ filters: specificOf(st) }, fieldsOf(store.state, st.tableId));
 function aboutLabelOf(st: StackDef) {
   const a = aboutOf(st);
   return a ? { recordId: a.recordId, fieldName: store.state.fields.get(a.fieldId)?.name ?? '?', label: derived.plainLabelOfId(a.recordId) || '…' } : undefined;
@@ -964,7 +985,9 @@ const stackFrames = computed(() => rawStacks.value.map((st) => {
   const table = store.state.tables.get(st.tableId);
   return {
     id: st.id, rect: layout.rect, tableName: table?.name ?? '?', color: table?.color || 'var(--border-main)',
-    name: st.name, description: describeFilters(st.filters, (id) => store.state.fields.get(id)?.name, (id) => derived.plainLabelOfId(id)),
+    // The bar reads the stack's OWN lines; the whole filter (context included) is its tooltip and its menu's.
+    name: st.name, description: describeFilters(specificOf(st), (id) => store.state.fields.get(id)?.name, (id) => derived.plainLabelOfId(id)),
+    full: describeFilters(st.filters, (id) => store.state.fields.get(id)?.name, (id) => derived.plainLabelOfId(id)),
     count: census?.inStack.length ?? 0, total: census?.total ?? 0, overCap: (census?.total ?? 0) > STACK_MAX,
     elsewhere: census?.elsewhere.length ?? 0, stale: stackLoaded(st.id) ? census?.stale.length ?? 0 : 0, collapsed: st.collapsed,
     loading: !stackLoaded(st.id),
@@ -1138,11 +1161,13 @@ function dealStack(recordId: string, o: { tableId: string; fieldId: string; exis
 
 /* The editor: a new stack at a point (the right-click, or the middle of the view), or an existing one. */
 const stackEdit = ref<{ def: StackDef; editing: boolean } | null>(null);
-function newStack(at?: Point) {
+const stackTables = computed(() => tablesForCreate.value.filter((t) => t.kind !== 'junction'));
+function newStack(at?: Point, ofTable?: string) {
   const box = containerRef.value?.getBoundingClientRect();
   const p = at ?? viewport.clientToWorld((box?.left ?? 0) + (box?.width ?? 0) / 2 - STACK_MIN_W / 2, (box?.top ?? 0) + (box?.height ?? 0) / 3);
-  const tables = tablesForCreate.value.filter((t) => t.kind !== 'junction');
-  stackEdit.value = { def: { id: crypto.randomUUID(), tableId: tables.length === 1 ? tables[0].id : '', filters: [], sort: [], x: Math.round(p.x), y: Math.round(p.y), w: null, collapsed: false }, editing: false };
+  // The table from the menu's swatches (or the only one there is); the filter starts as this canvas's context.
+  const tableId = ofTable ?? (stackTables.value.length === 1 ? stackTables.value[0].id : '');
+  stackEdit.value = { def: { id: crypto.randomUUID(), tableId, filters: tableId ? contextFor(tableId) : [], sort: [], x: Math.round(p.x), y: Math.round(p.y), w: null, collapsed: false }, editing: false };
   menu.value = null;
 }
 function editStack(stackId: string) {
@@ -2117,7 +2142,7 @@ const typingIn = (t: EventTarget | null) =>
    ten double-clicks, not ten double-clicks and ten menu picks. */
 
 interface Menu {
-  kind: 'card' | 'canvas' | 'create' | 'fields' | 'link' | 'link-choose' | 'link-new' | 'stack';
+  kind: 'card' | 'canvas' | 'create' | 'fields' | 'link' | 'link-choose' | 'link-new' | 'stack' | 'stack-table';
   x: number; y: number; wx: number; wy: number; recordId?: string; link?: ArrowLink; stackId?: string;
   /** The two link menus: the card the link landed on and the ways to choose from (`link-choose`); where the pointer was, on screen. */
   toRecord?: string; options?: Array<{ way: LinkWay; linked: boolean }>; client?: { x: number; y: number };

@@ -16,7 +16,7 @@
 
       <label class="dlg-field">
         <span>Table</span>
-        <select v-model="draft.tableId" class="dlg-select stack-table" :disabled="editing" @change="draft.filters = []; draft.sort = []">
+        <select v-model="draft.tableId" class="dlg-select stack-table" :disabled="editing" @change="draft.filters = contextFor?.(draft.tableId) ?? []; draft.sort = []">
           <option value="" disabled>choose a table…</option>
           <option v-for="t in tables" :key="t.id" :value="t.id">{{ t.name }}</option>
         </select>
@@ -25,7 +25,8 @@
       <template v-if="draft.tableId">
         <div class="dlg-field">
           <span>Filter</span>
-          <FilterLines :store="store" :table-id="draft.tableId" :filters="draft.filters" note="" @update:filters="draft.filters = $event" />
+          <FilterLines :store="store" :table-id="draft.tableId" :filters="draft.filters" note="" :tag-of="tagOf" @update:filters="draft.filters = $event" />
+          <span v-if="hasContext" class="hint context-hint">Lines marked “from this canvas” are what a new record here would be linked to. Remove any that should not narrow this stack.</span>
         </div>
         <div class="dlg-field">
           <span>Order</span>
@@ -61,9 +62,9 @@
             </template>
           </p>
           <ul v-if="loaded && census.total" class="preview-list">
-            <li v-for="id in census.matching.slice(0, 40)" :key="id" :class="tagOf(id)">
+            <li v-for="id in census.matching.slice(0, 40)" :key="id" :class="previewTag(id)">
               <span class="preview-name">{{ labelOf(id) }}</span>
-              <span class="preview-tag">{{ tagOf(id) === 'missing' ? 'new' : tagOf(id) === 'elsewhere' ? 'placed elsewhere' : 'in stack' }}</span>
+              <span class="preview-tag">{{ previewTag(id) === 'missing' ? 'new' : previewTag(id) === 'elsewhere' ? 'placed elsewhere' : 'in stack' }}</span>
             </li>
             <li v-if="census.matching.length > 40" class="preview-more">…and {{ census.matching.length - 40 }} more</li>
           </ul>
@@ -87,10 +88,14 @@ import { computed, reactive, ref, watch } from 'vue';
 import type { Store } from '../store';
 import { fieldsOf, placementKey, recordsOf, tablesSorted } from '../state';
 import { useDerived } from '../derived';
-import { STACK_MAX, describeFilters, stackCensus, type StackDef } from '../../contract/canvasStack';
+import { STACK_MAX, describeFilters, isContextLine, stackCensus, type StackDef } from '../../contract/canvasStack';
 import FilterLines from './FilterLines.vue';
 
-const props = defineProps<{ store: Store; canvasId: string; /** The stack being edited, or a fresh one (its id, x and y set). */ initial: StackDef; editing: boolean }>();
+const props = defineProps<{
+  store: Store; canvasId: string; /** The stack being edited, or a fresh one (its id, x and y set). */ initial: StackDef; editing: boolean;
+  /** The canvas's context as filter lines for a stack of that table (contract `stackContextFilters`): what a NEW stack starts with, and which lines are marked. */
+  contextFor?: (tableId: string) => StackDef['filters'];
+}>();
 const emit = defineEmits<{ save: [def: StackDef, gather: boolean]; cancel: [] }>();
 const store = props.store;
 const derived = useDerived(store);
@@ -125,7 +130,10 @@ function placedIn(recordId: string): string | undefined {
 }
 const linkLabels = (recordId: string, fieldId: string) => { const f = store.state.fields.get(fieldId); return f ? derived.textOf(recordId, f).texts : []; };
 const census = computed(() => stackCensus(draft, recordsOf(store.state, draft.tableId), fields.value, placedIn, linkLabels, derived.idsOf));
-const tagOf = (id: string) => (census.value.missing.includes(id) ? 'missing' : census.value.elsewhere.includes(id) ? 'elsewhere' : 'in');
+const context = computed(() => props.contextFor?.(draft.tableId) ?? []);
+const tagOf = (f: StackDef['filters'][number]) => (isContextLine(f, context.value) ? 'from this canvas' : undefined);
+const hasContext = computed(() => draft.filters.some((f) => isContextLine(f, context.value)));
+const previewTag = (id: string) => (census.value.missing.includes(id) ? 'missing' : census.value.elsewhere.includes(id) ? 'elsewhere' : 'in');
 
 function save() {
   if (!draft.tableId) return;

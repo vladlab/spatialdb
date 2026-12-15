@@ -218,6 +218,30 @@ export function stackOffers(tableId: string, fields: OfferField[], isJunction: (
   return out;
 }
 
+/* ── what the canvas already says ──────────────────────────────────────────── */
+
+/**
+ * THE CANVAS'S CONTEXT, as filter lines: "Project is Duke", "Work is Ep 101" — what a
+ * record made on this canvas would be linked to (the project scope, the defaults bar,
+ * the canvas's own record), said as a stack of some table would have to say it
+ * (canvasConfig.ts `stackContextFilters` works them out). A NEW stack starts with them
+ * already in its filter, as ordinary stored lines: a stack never changes what it shows
+ * because someone switched the scope or edited the bar.
+ *
+ * `specificFilters` is the other half: the lines of a stack that are NOT the canvas's
+ * context — what its bar reads aloud, since the rest is true of everything here. A
+ * stack that is nothing but context keeps all its lines (a bar must say something).
+ * Derived by comparing lines, never stored: a context line that stops being the
+ * canvas's (the scope moved on) is simply read aloud again.
+ */
+type Line = z.infer<typeof FilterEntry>;
+const sameLine = (a: Line, b: Line) => a.fieldId === b.fieldId && a.op === b.op && a.value === b.value;
+export const isContextLine = (f: Line, context: Line[]) => context.some((c) => sameLine(c, f));
+export function specificFilters(filters: Line[], context: Line[]): Line[] {
+  const rest = filters.filter((f) => !isContextLine(f, context));
+  return rest.length ? rest : filters;
+}
+
 /* ── the label ─────────────────────────────────────────────────────────────── */
 
 const OP_TEXT: Record<string, string> = {
