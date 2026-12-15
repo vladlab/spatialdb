@@ -208,7 +208,7 @@
       <!-- STACKS first: a frame is drawn UNDER the cards in it (contract/canvasStack.ts). -->
       <StackFrame v-for="st in stackFrames" :key="st.id" v-bind="st"
                   :selected="selectedStack === st.id" :drop-state="stackDrop.over === st.id ? 'over' : stackRefused === st.id ? 'refused' : null"
-                  @pointerdown="onStackPointerDown" @menu="onStackMenu" @resize="onStackResize" @fit="fitStack" @fold="toggleStackFold" @gather="gatherStack" @edit="editStack" />
+                  @pointerdown="onStackPointerDown" @menu="onStackMenu" @resize="onStackResize" @fit="fitStack" @fold="toggleStackFold" @gather="gatherStack" @edit="editStack" @open-about="(id: string) => emit('open-record', id)" />
       <RecordCard
         v-for="c in cards"
         :key="c.recordId"
@@ -368,6 +368,11 @@
         <!-- The easy way to set a canvas default: drop the Ep 101 card here, and point at it. -->
         <button v-if="isDefault(menu.recordId!)" class="unset-default" @click="menuDo((m) => removeDefault(m.recordId!))">Stop linking new records here to this</button>
         <button v-else-if="canBeDefault(menu.recordId!) && menu.recordId !== selfDefault?.recordId" class="set-default" @click="menuDo((m) => addDefault(store.state.records.get(m.recordId!)!.table_id, m.recordId!))">Link new records here to this</button>
+        <!-- DEAL A STACK from this card: every record linked to it through one field, in a column under it,
+             kept current (contract/canvasStack.ts `stackOffers`). One already here is gone TO, not made twice. -->
+        <button v-for="o in stackOffersFor(menu.recordId!)" :key="o.via" class="deal-stack" :data-field="o.via"
+                :title="o.existing ? `The stack of its ${o.name} is already on this canvas` : `A column of every ${o.tableName} record linked to this one through ${o.name}, kept current`"
+                @click="menuDo((m) => dealStack(m.recordId!, o))">{{ o.existing ? `Go to its ${o.name} stack` : `Stack its ${o.name} here` }}</button>
         <button v-if="resolveOffered(store, menu.recordId!)" class="resolve-ingest" @click="menuDo((m) => ingestFromResolve(store, m.recordId!, derived.labelOfId(m.recordId!)))">Ingest info from Resolve…</button>
         <hr />
         <button v-if="!isJunctionRecord(menu.recordId!)" class="duplicate-record" @click="menuDo((m) => duplicateHere(m.recordId!))">Duplicate record</button>
@@ -483,7 +488,7 @@ import ArrowLayer from './ArrowLayer.vue';
 import RecordCard from './RecordCard.vue';
 import StackFrame from './StackFrame.vue';
 import StackEditor from './StackEditor.vue';
-import { STACK_MAX, STACK_MIN_W, STACK_PAD, describeFilters, stackCardWidth, stackCensus, stackDropLinks, stackLayout, type StackCensus, type StackDef, type StackLayout } from '../../contract/canvasStack';
+import { STACK_MAX, STACK_MIN_W, STACK_PAD, describeFilters, stackAbout, stackCardWidth, stackCensus, stackDropLinks, stackLayout, stackOffers, type StackCensus, type StackDef, type StackLayout } from '../../contract/canvasStack';
 import { placementKey, recordsOf } from '../state';
 
 const props = defineProps<{ store: Store; canvasId: string; /** The record open in the tray, or '' — its card is marked. */ openRecordId?: string;
@@ -947,6 +952,12 @@ const placedCards = computed(() => {
   }).filter((c) => !c.stacked || !stackById.value.get(placedIn(c.recordId)!)?.collapsed || dragging.has(c.recordId));
 });
 
+/** The record a stack is about (contract `stackAbout`), with what its bar prints. */
+const aboutOf = (st: StackDef) => stackAbout(st, fieldsOf(store.state, st.tableId));
+function aboutLabelOf(st: StackDef) {
+  const a = aboutOf(st);
+  return a ? { recordId: a.recordId, fieldName: store.state.fields.get(a.fieldId)?.name ?? '?', label: derived.plainLabelOfId(a.recordId) || '…' } : undefined;
+}
 /** What StackFrame draws, per stack. */
 const stackFrames = computed(() => rawStacks.value.map((st) => {
   const census = censuses.value.get(st.id), layout = stackLayouts.value.get(st.id)!;
@@ -957,6 +968,7 @@ const stackFrames = computed(() => rawStacks.value.map((st) => {
     count: census?.inStack.length ?? 0, total: census?.total ?? 0, overCap: (census?.total ?? 0) > STACK_MAX,
     elsewhere: census?.elsewhere.length ?? 0, stale: stackLoaded(st.id) ? census?.stale.length ?? 0 : 0, collapsed: st.collapsed,
     loading: !stackLoaded(st.id),
+    about: aboutLabelOf(st),
   };
 }));
 const stackFrameOf = (id: string) => stackFrames.value.find((f) => f.id === id);
@@ -1094,6 +1106,34 @@ async function removeStack(stackId: string) {
   for (const id of ids) unplace(id);
   saveStacks(rawStacks.value.filter((st) => st.id !== stackId));
   if (selectedStack.value === stackId) selectedStack.value = null;
+}
+
+/* DEALT FROM A CARD: "stack its Files here". The offers are the contract's; each says
+   whether that stack is on this canvas already. Made at once, with no editor — the
+   filter is one exact "is this record" line, so there is nothing to preview or mistype —
+   under the card (beside it, if the card is itself in a stack), unnamed so its bar
+   reads the record's label live. Cards already placed by hand stay put and are badged,
+   as with any stack. One canvas.update: one Ctrl+Z. */
+function stackOffersFor(recordId: string) {
+  const rec = store.state.records.get(recordId);
+  if (!rec) return [];
+  return stackOffers(rec.table_id, [...store.state.fields.values()], (t) => store.state.tables.get(t)?.kind === 'junction').map((o) => ({
+    ...o, name: store.state.fields.get(o.via)?.name ?? '?', tableName: store.state.tables.get(o.tableId)?.name ?? '?',
+    existing: rawStacks.value.find((st) => { const a = st.tableId === o.tableId ? aboutOf(st) : null; return a?.fieldId === o.fieldId && a.recordId === recordId; })?.id,
+  }));
+}
+const DEAL_GAP = 16;
+function dealStack(recordId: string, o: { tableId: string; fieldId: string; existing?: string }) {
+  if (o.existing) { selected.clear(); selectedLink.value = null; selectedStack.value = o.existing; fit(); return; }
+  const rect = cardRects.value.get(recordId);
+  if (!rect) return;
+  const beside = !!stackOf(recordId);
+  const def: StackDef = {
+    id: crypto.randomUUID(), tableId: o.tableId, filters: [{ fieldId: o.fieldId, op: 'is', value: recordId }], sort: [],
+    x: Math.round(beside ? rect.x + rect.w + 2 * DEAL_GAP : rect.x), y: Math.round(beside ? rect.y : rect.y + rect.h + DEAL_GAP), w: null, collapsed: false,
+  };
+  void store.loadTable(o.tableId);
+  saveStack(def, false);
 }
 
 /* The editor: a new stack at a point (the right-click, or the middle of the view), or an existing one. */
@@ -2263,7 +2303,16 @@ function placeMany(records: RecordRow[], clientX: number, clientY: number, optio
   store.adopt(fresh);
   let z = placements.value.reduce((n, p) => Math.max(n, p.z), 0);
   let col = 0, row = 0, y = at.y;
+  // Let go INSIDE a stack: what matches it (files just linked to the stack's record by
+  // `defaultsAtClient`) goes INTO the stack, not on top of it by hand.
+  const into = stackAtWorld(at), intoLayout = into && stackLayouts.value.get(into.id);
+  const fits = into ? new Set(stackCensus(into, recordsOf(store.state, into.tableId), fieldsOf(store.state, into.tableId), placedIn, stackLinkLabels, derived.idsOf).matching) : null;
   for (const rec of fresh) {
+    if (into && intoLayout && fits?.has(rec.id)) {
+      store.mutate({ type: 'placement.add', id: crypto.randomUUID(), canvasId: props.canvasId, recordId: rec.id,
+        x: Math.round(into.x + STACK_PAD), y: Math.round(intoLayout.rect.y + intoLayout.rect.h), w: null, h: null, z: ++z, style: { stack: into.id } }, options);
+      continue;
+    }
     const title = labelFrom(rec.data, labelKeys.value.get(rec.table_id), '');
     const h = effectiveHeight(null, lineCount(cardRows(rec)), false, richBlocks(rec).length,
       titleLinesOf(title, defaultCardWidth(title, textWidth), derived.cardVerdict(rec.id)).length);
@@ -2281,9 +2330,28 @@ function placeMany(records: RecordRow[], clientX: number, clientY: number, optio
 }
 
 const placedIds = computed(() => new Set(cardRects.value.keys()));
+/** The unfolded stack whose frame a WORLD point is in. */
+function stackAtWorld(p: Point): StackDef | null {
+  for (const st of [...rawStacks.value].reverse()) {
+    const r = stackLayouts.value.get(st.id)?.rect;
+    if (r && !st.collapsed && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return st;
+  }
+  return null;
+}
+/** The record that files dropped at a CLIENT point will be linked to because they land in its stack — for the drop overlay to name. */
+function stackTargetAtClient(clientX: number, clientY: number): { recordId: string; tableId: string } | null {
+  const st = stackAtWorld(viewport.clientToWorld(clientX, clientY)), a = st && aboutOf(st);
+  const rec = a ? store.state.records.get(a.recordId) : undefined;
+  return rec ? { recordId: rec.id, tableId: rec.table_id } : null;
+}
+/** What a record made by a drop at a CLIENT point starts out linked to: the bar's defaults, and — inside a stack that is about a record — that record, whether or not the bar is on (dropping INTO the stack is the asking). */
+function defaultsAtClient(clientX: number, clientY: number) {
+  const t = stackTargetAtClient(clientX, clientY);
+  return t ? [...activeDefaults.value.filter((d) => d.recordId !== t.recordId), t] : activeDefaults.value;
+}
 /** The card under a CLIENT point, for a native file drop (client/desktop.ts). */
 const cardAtClient = (clientX: number, clientY: number) => cardAt(viewport.clientToWorld(clientX, clientY));
-defineExpose({ hasCard: (id: string) => cardRects.value.has(id), placeOrJump, placeMany, placedIds, jumpTo, cardAtClient, activeDefaults, refuse, resetCascade: () => { cascade = 0; } });
+defineExpose({ hasCard: (id: string) => cardRects.value.has(id), placeOrJump, placeMany, placedIds, jumpTo, cardAtClient, activeDefaults, defaultsAtClient, stackTargetAtClient, refuse, resetCascade: () => { cascade = 0; } });
 
 /** The one place the canvas can destroy DATA, so it says so, and says it is undoable. */
 async function deleteRecord(recordId: string) {

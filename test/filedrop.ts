@@ -448,6 +448,34 @@ async function main() {
     check('the placement is tagged too (one batch, one transaction with the create)', (await rows(`select via from mutations where type = 'placement.add' and payload->>'recordId' = '${seqRows[0].id}'`))[0]?.via === 'file_drop');
     check('a card for it is on screen', await until(() => w.findAll('.canvas-world .card').some((c: any) => /plate/.test(c.text()))));
 
+    console.log('\nF7b. Dropping INTO a stack that is about a record (the files of a batch)');
+    {
+      const tBatches = randomUUID(), fBName = randomUUID(), fBatch = randomUUID(), batch = randomUUID(), stackId = randomUUID();
+      // Where the first drop landed says how client points map to the world (scale 1).
+      const sx = Number(seqRows[0].x) + 1000, sy = Number(seqRows[0].y), cx = 400 + 1000 + 20, cy = 300 + 50;
+      const made = await post([
+        { type: 'table.create', id: tBatches, name: 'Batches', singularName: 'Batch' },
+        { type: 'field.create', id: fBName, tableId: tBatches, name: 'Name', key: 'name', fieldType: 'text' }, { type: 'field.update', id: fBName, position: 0 },
+        { type: 'field.create', id: fBatch, tableId: tFiles, name: 'Batch', key: 'batch', fieldType: 'link', options: { target_table_id: tBatches, single: true } },
+        { type: 'record.create', id: batch, tableId: tBatches, data: { name: 'Mix v3' } },
+        { type: 'canvas.update', id: boardId, config: { cardFields: {}, stacks: [{ id: stackId, tableId: tFiles, filters: [{ fieldId: fBatch, op: 'is', value: batch }], sort: [], x: sx, y: sy, w: null, collapsed: false }] } },
+      ]);
+      check('fixture: a Batches table, a Batch link on Files, and a stack "Batch is Mix v3" on the canvas', made.status === 200, (await made.text()).slice(0, 300));
+      await until(() => w.find('.canvas-world .stack .stack-about').exists() && w.find('.canvas-world .stack .stack-about').text() === 'Mix v3', 8000);
+      enter(['/mnt/san/mixv3/DX.wav', '/mnt/san/mixv3/MX.wav'], cx, cy); over(cx + 1, cy + 1);
+      check('over the stack, the overlay says what the files will be linked to', await until(() => /linked to Mix v3/.test(w.find('.file-drop').text())), w.find('.file-drop').text());
+      drop(['/mnt/san/mixv3/DX.wav', '/mnt/san/mixv3/MX.wav'], cx, cy);
+      const got = await untilDb(`select r.data->>'name' as name, p.style->>'stack' as stack, (select count(*)::int from links l where l.from_record = r.id and l.field_id = '${fBatch}' and l.to_record = '${batch}') as linked
+        from records r left join placements p on p.record_id = r.id and p.canvas_id = '${boardId}' where r.table_id = '${tFiles}' and r.data->>'path' like '/mnt/san/mixv3/%' order by 1`, (x) => x.length === 2 && x.every((r: any) => r.stack));
+      check('both files are made, LINKED to the batch, and placed INTO the stack — not by hand on top of it',
+        got.length === 2 && got.every((r: any) => r.linked === 1 && r.stack === stackId), JSON.stringify(got));
+      check('…and drawn in it', await until(() => w.findAll('.canvas-world .card.stacked').filter((c: any) => /DX\.wav|MX\.wav/.test(c.text())).length === 2, 6000));
+      drop(['/mnt/san/loose.wav'], 200, 500);
+      const loose = await untilDb(`select p.style->>'stack' as stack, (select count(*)::int from links l where l.from_record = r.id and l.field_id = '${fBatch}') as linked
+        from records r join placements p on p.record_id = r.id and p.canvas_id = '${boardId}' where r.data->>'path' = '/mnt/san/loose.wav'`, (x) => x.length === 1);
+      check('a file dropped OUTSIDE the stack is not linked to the batch and is placed by hand', loose.length === 1 && loose[0].linked === 0 && loose[0].stack === null, JSON.stringify(loose));
+    }
+
     console.log('\nF8. Show in folder');
     const card = w.findAll('.canvas-world .card').find((c: any) => /plate/.test(c.text()))!;
     await card.trigger('dblclick');

@@ -174,6 +174,50 @@ export function stackDropLinks(stack: Pick<StackDef, 'tableId' | 'filters'>, fie
   return out;
 }
 
+/* ── the record a stack is ABOUT, and the stacks a record can deal out ─────── */
+
+/**
+ * "The files of THIS batch." A stack whose whole filter is one "<link> is <record>"
+ * line is about that record: its bar wears the record as a pill (so the stack leads
+ * back to it), a second "stack its files here" from the same card goes to the stack
+ * that is already there, and files dropped into it are linked to the record. DERIVED
+ * from the filter, never stored — a stack made by hand in the editor with that one
+ * line is the same thing as one dealt from a card's menu.
+ */
+export function stackAbout(stack: Pick<StackDef, 'filters'>, fields: ViewField[]): { fieldId: string; recordId: string } | null {
+  if (stack.filters.length !== 1) return null;
+  const f = stack.filters[0], field = fields.find((x) => x.id === f.fieldId);
+  if (!field || f.op !== 'is' || typeof f.value !== 'string' || (field.type !== 'link' && field.type !== 'backlink')) return null;
+  return { fieldId: f.fieldId, recordId: f.value };
+}
+
+/**
+ * What a card of `tableId` can deal out as a stack: one offer per relation it has a
+ * face of. `via` is the field ON THE CARD's table (its name is what the menu says:
+ * "Stack its Files here"); `fieldId` is the other face, on the stack's table, which
+ * the stack's filter reads. A one-way link has no far face to filter on, so it offers
+ * nothing — make it two-way first. A relation that can only ever give ONE card is not
+ * offered either (a single link from the card; a backlink of a single-target link): the
+ * pill on the card already says it. Junction tables are never stacked (as the editor).
+ */
+export interface StackOffer { via: string; tableId: string; fieldId: string }
+type OfferField = ViewField & { table_id: string };
+export function stackOffers(tableId: string, fields: OfferField[], isJunction: (tableId: string) => boolean = () => false): StackOffer[] {
+  const out: StackOffer[] = [];
+  for (const f of fields) {
+    if (f.table_id !== tableId) continue;
+    if (f.type === 'link') {
+      if (f.options?.single === true) continue;
+      const back = fields.find((b) => b.type === 'backlink' && b.options?.source_field_id === f.id);
+      if (back && !isJunction(back.table_id)) out.push({ via: f.id, tableId: back.table_id, fieldId: back.id });
+    } else if (f.type === 'backlink') {
+      const src = fields.find((x) => x.id === f.options?.source_field_id);
+      if (src && src.type === 'link' && src.options?.single_target !== true && !isJunction(src.table_id)) out.push({ via: f.id, tableId: src.table_id, fieldId: src.id });
+    }
+  }
+  return out;
+}
+
 /* ── the label ─────────────────────────────────────────────────────────────── */
 
 const OP_TEXT: Record<string, string> = {

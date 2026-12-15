@@ -12,6 +12,9 @@
  *   S4  a card dragged out of its stack is placed by hand where it was let go; a card
  *       dropped into a link-filtered stack is given the link and joins
  *   S5  the editor: table, filter lines, a preview that counts, and Make stack
+ *   S6  DEALT FROM A CARD: "Stack its Deliverables here" on a Work's card makes the
+ *       stack under it, about that record (its bar wears the record as a pill, which
+ *       opens it); asked again, it goes to the stack that is there; one Ctrl+Z
  *
  * happy-dom has no layout: the canvas's rectangle is faked (800×600 at 0,0) so world
  * coordinates are real, as the other canvas suites do.
@@ -20,7 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { mountApp, sleep } from './uiHarness.js';
 import { boardsTableMutations } from './harness.js';
 import { applyView, type ViewField, type ViewRecord } from '../src/contract/views.js';
-import { STACK_HEAD_H, STACK_MAX, STACK_MIN_W, STACK_PAD, STACK_GAP, describeFilters, stackCensus, stackDropLinks, stackLayout } from '../src/contract/canvasStack.js';
+import { STACK_HEAD_H, STACK_MAX, STACK_MIN_W, STACK_PAD, STACK_GAP, describeFilters, stackAbout, stackCensus, stackDropLinks, stackLayout, stackOffers } from '../src/contract/canvasStack.js';
 import { CanvasConfig } from '../src/contract/canvasConfig.js';
 
 let pass = 0, fail = 0;
@@ -87,6 +90,30 @@ function pure() {
   check('…a filter with any other kind of line: not', stackDropLinks({ ...stack, filters: [isEp101, { fieldId: fStatus.id, op: 'eq', value: 'done' }] }, fields, delivs) === null);
   check('…no filter at all: not (nothing to set)', stackDropLinks({ ...stack, filters: [] }, fields, delivs) === null);
 
+  // The record a stack is ABOUT, and what a card can deal out.
+  const about = stackAbout(stack, fields);
+  check('a stack whose whole filter is one "<link> is <record>" line is ABOUT that record', about?.recordId === ep101 && about.fieldId === fWork.id);
+  check('…two lines, another op, or no filter: about nothing',
+    stackAbout({ filters: [isEp101, { fieldId: fStatus.id, op: 'eq', value: 'done' }] }, fields) === null
+      && stackAbout({ filters: [{ fieldId: fWork.id, op: 'contains', value: 'Ep' }] }, fields) === null && stackAbout({ filters: [] }, fields) === null);
+  {
+    const files = id(), batches = id(), edits = id(), pairs = id();
+    const of = (table_id: string, type: string, options: Record<string, unknown> = {}) => ({ id: id(), key: 'k', type, options, table_id });
+    const fBatch = of(files, 'link', { target_table_id: batches, single: true }), bFiles = of(batches, 'backlink', { source_field_id: fBatch.id });
+    const fInputs = of(edits, 'link', { target_table_id: files }), bUsedIn = of(files, 'backlink', { source_field_id: fInputs.id });
+    const fOut = of(edits, 'link', { target_table_id: files, single_target: true }), bOutOf = of(files, 'backlink', { source_field_id: fOut.id });
+    const fOneWay = of(edits, 'link', { target_table_id: batches });
+    const fPair = of(pairs, 'link', { target_table_id: files }), bPair = of(files, 'backlink', { source_field_id: fPair.id });
+    const all = [fBatch, bFiles, fInputs, bUsedIn, fOut, bOutOf, fOneWay, fPair, bPair];
+    const offers = (t: string) => stackOffers(t, all, (x) => x === pairs);
+    check('a Batch card can deal out its Files: the stack is of Files, filtered on the link\'s own face',
+      JSON.stringify(offers(batches)) === JSON.stringify([{ via: bFiles.id, tableId: files, fieldId: fBatch.id }]));
+    check('an Edit card deals its Inputs and its Output (through the far backlinks); a one-way link offers nothing',
+      JSON.stringify(offers(edits)) === JSON.stringify([{ via: fInputs.id, tableId: files, fieldId: bUsedIn.id }, { via: fOut.id, tableId: files, fieldId: bOutOf.id }]));
+    check('a File card: the edits it is used in — not its single Batch, not the one edit it is the output of, not a junction',
+      JSON.stringify(offers(files)) === JSON.stringify([{ via: bUsedIn.id, tableId: edits, fieldId: fInputs.id }]));
+  }
+
   // The label.
   const nameOf = (f: string) => fields.find((x) => x.id === f) && (f === fWork.id ? 'Work' : f === fStatus.id ? 'Status' : 'Name');
   check('the filter, read aloud', describeFilters([isEp101, { fieldId: fStatus.id, op: 'neq', value: 'done' }, { fieldId: fName.id, op: 'notEmpty' }], nameOf, (r) => (r === ep101 ? 'Ep 101' : '?')) === 'Work is Ep 101 · Status is not done · Name is not empty');
@@ -151,7 +178,7 @@ async function main() {
     const stackDef = { id: stackId, tableId: tDelivs, filters: [{ fieldId: fWork, op: 'is', value: ep101 }], sort: [{ fieldId: fDName, dir: 'asc' }], x: 100, y: 100, w: null, collapsed: false };
     const set = await post([{ type: 'canvas.update', id: board, config: { cardFields: {}, stacks: [stackDef] } }]);
     check('a stack is accepted into the canvas config', set.status === 200, (await set.text()).slice(0, 200));
-    check('the frame is drawn, labelled with its table and its filter', await until(() => frames().length === 1, 8000) && frame().find('.stack-table').text() === 'Deliverables' && frame().find('.stack-label').text() === 'Work is Ep 101', frame()?.text());
+    check('the frame is drawn, labelled with its table and its filter', await until(() => frames().length === 1, 8000) && frame().find('.stack-table').text() === 'Deliverables' && frame().find('.stack-label').text() === 'Work is' && frame().find('.stack-about').text() === 'Ep 101', frame()?.text());
     check('the DCP — matching, not on the canvas — is placed INTO the stack', await untilDb(`select 1 from placements where canvas_id = '${board}' and record_id = '${dcp}' and style->>'stack' = '${stackId}'`, (r) => r.length === 1, 8000).then((r) => r.length === 1));
     await until(() => !!cardOf('DCP'), 4000);
     check('…and drawn inside the frame, as a stacked card', cardOf('DCP').classes('stacked') && (() => { const f = rectOf(frame()), c = rectOf(cardOf('DCP')); return c.x === f.x + STACK_PAD && c.y === f.y + STACK_HEAD_H + STACK_PAD && c.w === f.w - 2 * STACK_PAD; })(), `${rectOf(frame()) && JSON.stringify(rectOf(frame()))} ${JSON.stringify(rectOf(cardOf('DCP')))}`);
@@ -318,6 +345,38 @@ async function main() {
     await w.find('.canvas-container').trigger('keydown', { key: 'Tab' });
     check('…Tab again opens it', await until(() => !frames()[1].classes('collapsed'))
       && (await untilDb(`select config->'stacks'->1->>'collapsed' as c from canvases where id = '${board}'`, (r) => r[0]?.c === 'false')).length === 1);
+
+    /* ───────────────────────────────────────────────────────────────────── */
+    console.log('\nS6. Dealt from a card: "Stack its Deliverables here"');
+    const fBack = randomUUID();
+    await post([
+      { type: 'field.create', id: fBack, tableId: tWorks, name: 'Deliverables', key: 'deliverables', fieldType: 'backlink', options: { source_field_id: fWork } },
+      { type: 'placement.add', id: randomUUID(), canvasId: board, recordId: ep102, x: 2000, y: 100, w: null, h: null, z: 50 },
+      { type: 'placement.add', id: randomUUID(), canvasId: board, recordId: ep101, x: 2600, y: 100, w: null, h: null, z: 51 },
+    ]);
+    await until(() => !!cardOf('Ep 102') && !!cardOf('Ep 101'), 6000);
+    await cardOf('Ep 102').trigger('contextmenu', { clientX: 20, clientY: 20 });
+    check('a Work card\'s menu: its Deliverables stack is already here (made by hand in S5) — go to it',
+      await until(() => menu().exists() && menu().find('.deal-stack').exists(), 4000) && menu().find('.deal-stack').text() === 'Go to its Deliverables stack', menu()?.text());
+    await menu().find('.deal-stack').trigger('click');
+    check('…which selects that stack and makes no third', await until(() => frames()[1].classes('selected'), 4000) && frames().length === 2);
+    // Remove the hand-made first stack ("Work is Ep 101"): then the Ep 101 card can deal it again.
+    await frames()[0].trigger('contextmenu', { clientX: 20, clientY: 20 });
+    await until(() => menu().exists() && menu().find('.stack-remove').exists());
+    await menu().find('.stack-remove').trigger('click');
+    await until(() => frames().length === 1, 6000);
+    await cardOf('Ep 101').trigger('contextmenu', { clientX: 20, clientY: 20 });
+    check('with its stack gone, the Ep 101 card offers to stack its Deliverables here',
+      await until(() => menu().exists() && menu().find('.deal-stack').exists(), 4000) && menu().find('.deal-stack').text() === 'Stack its Deliverables here', menu()?.text());
+    const cardRect = rectOf(cardOf('Ep 101'));
+    await menu().find('.deal-stack').trigger('click');
+    check('…made at once, UNDER the card, about that record: its bar reads "Work is" and wears Ep 101 as a pill',
+      await until(() => frames().length === 2, 4000) && (() => { const f = frames().find((x: any) => x.find('.stack-about').exists() && x.find('.stack-about').text() === 'Ep 101'); if (!f) return false; const r = rectOf(f); return r.x === cardRect.x && r.y === cardRect.y + cardRect.h + 16 && f.find('.stack-label').text() === 'Work is'; })(), frames().map((f: any) => f.text()).join(' | '));
+    check('…and its matching records are placed into it', await until(() => !!cardOf('DCP') && cardOf('DCP').classes('stacked') && !!cardOf('ProRes') && cardOf('ProRes').classes('stacked'), 8000));
+    const dealt = frames().find((x: any) => x.find('.stack-about').exists() && x.find('.stack-about').text() === 'Ep 101')!;
+    await dealt.find('.stack-about').trigger('dblclick');
+    check('double-click the pill on the bar: the record it is about comes up', await until(() => w.find('.ex').exists() && w.find('.ex').text().includes('Ep 101'), 4000), w.find('.ex')?.text?.().slice(0, 80));
+    await w.find('.canvas-container').trigger('keydown', { key: 'Escape' });
   } finally {
     await ui.close();
   }

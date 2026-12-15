@@ -699,12 +699,14 @@ const dropMessage = computed(() => {
     const name = derived.labelOfId(dropTarget.value.recordId) || 'this record';
     return fileDrag.count === 1 ? `Update ${name} with this file` : `Only one file can replace a record — ${fileDrag.count} are being dragged`;
   }
-  return `Drop ${fileDrag.count === 1 ? 'to add to' : `${fileDrag.count} items into`} ${dropWhere.value}`;
+  // Over a stack that is about a record (the files of a batch): the new records are linked to it — say so before letting go.
+  const st = view.value === 'canvas' ? canvasRef.value?.stackTargetAtClient(fileDrag.x, fileDrag.y) : null;
+  return `Drop ${fileDrag.count === 1 ? 'to add to' : `${fileDrag.count} items into`} ${dropWhere.value}${st ? ` — linked to ${derived.labelOfId(st.recordId) || 'this stack\'s record'}` : ''}`;
 });
 function onFilesDropped(paths: string[], x: number, y: number) {
   const onto = dropTarget.value ?? findDropTarget();
   dropTarget.value = null;
-  const ctx = { store, createRecord: scopeApi.createRecord, defaults: view.value === 'canvas' ? canvasRef.value?.activeDefaults : undefined,
+  const ctx = { store, createRecord: scopeApi.createRecord, defaults: view.value === 'canvas' ? canvasRef.value?.defaultsAtClient(x, y) : undefined,
                 openRecord: (id: string) => { openRecordId.value = id; }, labelOf: (id: string) => derived.labelOfId(id) || id };
   const flash = (r: { refused?: string }) => { if (r.refused && view.value === 'canvas') canvasRef.value?.refuse(r.refused); };
   // A drop that dies half way must SAY so: a swallowed rejection reads as "the drop did nothing".

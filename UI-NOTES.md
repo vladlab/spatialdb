@@ -363,6 +363,20 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
 
 ## Needs eyes (built, tested headlessly, never SEEN)
 
+- **Stack its … here (Dec 14).** A card's right-click menu offers one entry per
+  relation that can hold several records ("Stack its Files here" on a Batch card):
+  the stack is made at once under the card (beside it when the card is itself in a
+  stack), unnamed, filtered "<link> is <this record>". If that stack is already on
+  the canvas the entry reads "Go to its Files stack" and selects + fits it. A stack
+  whose whole filter is one such line now wears the record as a PILL on its bar
+  ("Batch is" + pill; double-click opens the record) — hand-made stacks with that
+  one line get it too. Files dropped from the desktop INSIDE such a stack are linked
+  to its record and placed into the stack; the drop overlay says "— linked to Mix v3".
+  To look at: the pill's tint and size on the bar in all three themes; whether
+  under-the-card is the right spot when other cards sit there; whether the stack
+  frame should also light up while files are dragged over it (it does not yet).
+  A one-way link offers no stack (nothing to filter on) — make it two-way first.
+
 - **Copy card settings from… (Dec 11).** The `cards: …` chip's menu on the canvas bar
   has a select listing every OTHER group's shared settings ("Boards canvases") and
   every single canvas that keeps its own ("Ep 103 · Works"). Picking one asks first

@@ -20,7 +20,9 @@
       <div class="stack-text">
         <div class="stack-name">
           <span v-if="!name" class="stack-table">{{ tableName }}</span>
-          <span class="stack-label" :class="{ auto: !name }" :title="name ? `${tableName} · ${description}` : description">{{ name || description }}</span>
+          <span class="stack-label" :class="{ auto: !name }" :title="name ? `${tableName} · ${description}` : description">{{ name || (about ? `${about.fieldName} is` : description) }}</span>
+          <!-- The record this stack is ABOUT, as the pill it is everywhere else: double-click opens it. -->
+          <button v-if="about" class="stack-about" :title="`${about.label} — double-click to open`" @dblclick.stop="$emit('open-about', about.recordId)">{{ about.label }}</button>
           <span class="stack-n" :title="`${count} card${count === 1 ? '' : 's'} match`">{{ count }}</span>
         </div>
         <div v-if="!name || overCap || stale || elsewhere" class="stack-sub">
@@ -56,6 +58,8 @@ const props = defineProps<{
   collapsed: boolean;
   selected: boolean;
   loading: boolean;
+  /** The one record the stack's filter names (contract `stackAbout`), when it has exactly that. */
+  about?: { recordId: string; fieldName: string; label: string };
   /** While a card is dragged over it: it would take the card (`over`); it just refused one (`refused`). */
   dropState?: 'over' | 'refused' | null;
 }>();
@@ -67,6 +71,7 @@ const emit = defineEmits<{
   (e: 'fold', stackId: string): void;
   (e: 'gather', stackId: string): void;
   (e: 'edit', stackId: string): void;
+  (e: 'open-about', recordId: string): void;
 }>();
 function onHeadDown(e: PointerEvent) { emit('pointerdown', { stackId: props.id, e }); }
 </script>
@@ -109,6 +114,9 @@ function onHeadDown(e: PointerEvent) { emit('pointerdown', { stackId: props.id, 
 .stack-table { color: var(--text-faint); font-size: 10px; font-weight: 400; text-transform: uppercase; letter-spacing: 0.06em; flex: none; }
 .stack-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .stack-label.auto { font-weight: 500; }
+.stack-label { flex: 0 1 auto; }
+.stack-about { flex: 0 1 auto; min-width: 2em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--pill-line); cursor: pointer; font: inherit; font-size: 12px; font-weight: 500; line-height: 16px; padding: 0 8px; border-radius: 9px; background: var(--pill-bg); color: var(--text-primary); }
+.stack-about:hover { outline: 1px solid var(--accent); }
 .stack-n { flex: none; color: var(--text-muted); font-weight: 400; font-size: 11px; background: var(--bg-app); border: 1px solid var(--border-main); border-radius: 9px; padding: 0 6px; line-height: 16px; }
 .stack-sub { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 10.5px; color: var(--text-muted); white-space: nowrap; }
 .stack-filter { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
