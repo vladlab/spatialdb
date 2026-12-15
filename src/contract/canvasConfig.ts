@@ -61,6 +61,13 @@ export const CanvasConfig = z.strictObject({
   hideEmpty: z.boolean().optional(),
   pinnedFields: z.record(uuid, z.array(uuid).max(40)).optional(),
   /**
+   * PILL ARROWS (contract/pillArrows.ts): per card table, per link field shown on the
+   * card, the relations OF ITS PILLS' TABLE to draw from each pill — "on Batch cards,
+   * the Files pills draw their Inputs". Part of the look, like the fields themselves.
+   * OPTIONAL, not defaulted: every saved config predates it.
+   */
+  pillArrows: z.record(uuid, z.record(uuid, z.array(uuid).min(1).max(12))).optional(),
+  /**
    * COLOUR RULES (contract/colorRules.ts), PER TABLE — a canvas mixes tables, and a
    * Files rule means nothing on an Edit card. A card whose rule matches wears a
    * GLOW in the rule's tint around its edge (its header keeps the table's colour,
@@ -88,7 +95,7 @@ export type CanvasConfig = z.infer<typeof CanvasConfig>;
    is its LOOK, and by default a canvas takes it from its home table rather than
    carrying its own:
 
-     the look        cardFields, hideEmpty, pinnedFields, rules, glow
+     the look        cardFields, hideEmpty, pinnedFields, pillArrows, rules, glow
      never shared    defaults, stacks — they are about THIS canvas ("new records
                      here go to Ep 101", "this column of deliverables")
 
@@ -97,11 +104,11 @@ export type CanvasConfig = z.infer<typeof CanvasConfig>;
    a config, and every reader above (`cardFieldsFor`, `hidesEmpty`, `pinnedFieldsFor`,
    `rulesFor`, `glowOf`) is handed THAT instead of the raw config. */
 
-export const LOOK_KEYS = ['cardFields', 'hideEmpty', 'pinnedFields', 'rules', 'glow'] as const;
+export const LOOK_KEYS = ['cardFields', 'hideEmpty', 'pinnedFields', 'pillArrows', 'rules', 'glow'] as const;
 export type LookKey = (typeof LOOK_KEYS)[number];
 
 /** A table's shared look, as `tables.canvas_look` stores it. Validated on write (table.update). */
-export const CanvasLook = CanvasConfig.pick({ cardFields: true, hideEmpty: true, pinnedFields: true, rules: true, glow: true })
+export const CanvasLook = CanvasConfig.pick({ cardFields: true, hideEmpty: true, pinnedFields: true, pillArrows: true, rules: true, glow: true })
   .extend({ cardFields: z.record(uuid, z.array(uuid).max(40)).optional() });
 export type CanvasLook = z.infer<typeof CanvasLook>;
 
@@ -216,19 +223,19 @@ export function promoteLook(canvasId: string, config: unknown, homeTableId: stri
 /** The card tables a look says anything about. */
 export function lookTables(look: unknown): string[] {
   const l = lookPart(look);
-  return [...new Set([...Object.keys(l.cardFields ?? {}), ...Object.keys(l.pinnedFields ?? {}), ...Object.keys(l.rules ?? {})])];
+  return [...new Set([...Object.keys(l.cardFields ?? {}), ...Object.keys(l.pinnedFields ?? {}), ...Object.keys(l.pillArrows ?? {}), ...Object.keys(l.rules ?? {})])];
 }
 
 /** `into` after a copy from `from` — see the rules above. Pure; neither is changed. */
 export function mergeLook(into: unknown, from: unknown): CanvasLook {
   const a = lookPart(into), b = lookPart(from);
   const out: Record<string, unknown> = {};
-  for (const k of ['cardFields', 'pinnedFields', 'rules'] as const) {
+  for (const k of ['cardFields', 'pinnedFields', 'pillArrows', 'rules'] as const) {
     const m: Record<string, unknown> = { ...(a[k] ?? {}) };
     for (const t of lookTables(b)) {
       const v = b[k]?.[t];
-      // an empty field list is a choice ("title only"); empty pins or rules are just none
-      if (v && (v.length || k === 'cardFields')) m[t] = v; else delete m[t];
+      // an empty field list is a choice ("title only"); empty pins, pill arrows or rules are just none
+      if (v && ((Array.isArray(v) ? v.length : Object.keys(v).length) || k === 'cardFields')) m[t] = v; else delete m[t];
     }
     out[k] = m;
   }
@@ -265,6 +272,12 @@ export function hidesEmpty(config: unknown): boolean {
 export function pinnedFieldsFor(config: unknown, tableId: string): Set<string> {
   const parsed = CanvasConfig.safeParse(config ?? {});
   return new Set(parsed.success ? parsed.data.pinnedFields?.[tableId] ?? [] : []);
+}
+
+/** The pill arrows of `tableId`'s cards on this canvas: card field → the relations its pills draw (contract/pillArrows.ts). */
+export function pillArrowsFor(config: unknown, tableId: string): Map<string, string[]> {
+  const parsed = CanvasConfig.safeParse(config ?? {});
+  return new Map(Object.entries(parsed.success ? parsed.data.pillArrows?.[tableId] ?? {} : {}));
 }
 
 /** Cards show at most this many fields by default; a 40-field table is not a card. */

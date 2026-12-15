@@ -148,12 +148,13 @@ export function fitCardWidth(title: string, rows: RowWidth[], measure: (text: st
 export const CARD_MAX_LINES = 6;
 /** The most audio lanes a card's timeline strip draws; the rest are "+N more lanes". */
 export const CARD_STRIP_LANES = 8;
-export interface RowShape { lines?: string[]; stripLines?: number }
+export interface RowShape { lines?: string[]; stripLines?: number; /** EVERY line is drawn, no cap: a row whose pills draw arrows (contract/pillArrows.ts). */ all?: boolean }
 export function rowLines(row: RowShape): number {
   // A TIMELINE row (B3) says how tall its strip is, in rows: its name line, a line per
   // lane, the timecodes, and "+N more" when lanes were left out (TimelineStrip.vue).
   if (row.stripLines) return row.stripLines;
   const n = row.lines?.length ?? 1;
+  if (row.all) return Math.max(n, 1);
   return n <= 1 ? 1 : Math.min(n, CARD_MAX_LINES) + (n > CARD_MAX_LINES ? 1 : 0);
 }
 export const lineCount = (rows: RowShape[]): number => rows.reduce((n, r) => n + rowLines(r), 0);
@@ -219,5 +220,17 @@ export function rowPortY(index: number, cardH: number, collapsed: boolean, rows?
   // Lines above this row (rows may be several lines tall); the port sits on its FIRST line.
   const above = rows ? lineCount(rows.slice(0, index)) : index;
   const y = CARD_BORDER / 2 + CARD_HEAD_H + titleHeight(titleLines) + CARD_BODY_PAD / 2 + above * CARD_ROW_H + CARD_ROW_H / 2;
+  return y + CARD_ROW_H / 2 <= cardH ? y : null;
+}
+
+/**
+ * WHERE A PILL IS: the vertical centre of line `line` of row `index` (a row of several
+ * values is a column of pills, one per line) — what a pill arrow hangs on
+ * (contract/pillArrows.ts). Null as `rowPortY` is: folded, or clipped by a hand-set height.
+ */
+export function pillPortY(index: number, line: number, cardH: number, collapsed: boolean, rows: RowShape[], titleLines = 1): number | null {
+  const top = rowPortY(index, cardH, collapsed, rows, titleLines);
+  if (top === null) return null;
+  const y = top + line * CARD_ROW_H;
   return y + CARD_ROW_H / 2 <= cardH ? y : null;
 }

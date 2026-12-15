@@ -97,12 +97,12 @@
              status as a capsule: `--pair-slot` is where that column starts. -->
         <span v-if="r.ids && r.ids.length" class="card-val card-list pills column" :class="{ derived: r.derived, pairs: r.junction }"
               :style="r.slot ? { '--pair-slot': r.slot + 'px', '--pair-status': (r.statusW ?? 0) + 'px' } : undefined">
-          <RecordPill v-for="(id, i) in r.ids.slice(0, maxLines)" :key="id + i" class="card-line" :text="(r.lines ?? [r.text])[i] ?? ''" :back="!r.link" :junction="r.junction"
+          <RecordPill v-for="(id, i) in r.ids.slice(0, r.all ? Infinity : maxLines)" :key="id + i" class="card-line" :text="(r.lines ?? [r.text])[i] ?? ''" :back="!r.link" :junction="r.junction"
                       :status="r.statuses?.[i]" :color="r.color" :jump="r.here?.[i]" :warn="r.warns?.[i]"
                       :title="r.here?.[i] ? 'Double-click opens it · → goes to its card on this canvas' : 'Double-click opens it · drag it off this card to place it on the canvas'" drag
                       @down="$emit('drag-linked', { recordId: id, from: recordId, e: $event })" @open="$emit('open-linked', id)" @pick="$emit('pick-linked', id)" @jump="$emit('jump-linked', id)"
                       @edit="r.junction && r.rows && $emit('edit-pair', { recordId, fieldId: r.id, row: r.rows[i] })" />
-          <span v-if="r.ids.length > maxLines" class="card-line more">+{{ r.ids.length - maxLines }} more</span>
+          <span v-if="!r.all && r.ids.length > maxLines" class="card-line more">+{{ r.ids.length - maxLines }} more</span>
         </span>
         <!-- A field shown as a COUNT (contract/pills.ts): one pill on one line, "12 Files";
              it opens THIS card's record, where they are listed. -->
@@ -203,6 +203,8 @@ const RichTextView = defineAsyncComponent(() => import('./RichTextView.vue'));
 /** One line on the card, already turned into text by the canvas. */
 export interface CardRow {
   id: string; name: string; text: string;
+  /** Every pill is drawn, no "+N more": the row's pills draw arrows (contract/pillArrows.ts). */
+  all?: boolean;
   /** A link or lookup: computed from elsewhere, shown in italics as in the grid. */
   derived?: boolean;
   broken?: boolean;

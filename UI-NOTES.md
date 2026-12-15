@@ -363,6 +363,22 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
 
 ## Needs eyes (built, tested headlessly, never SEEN)
 
+- **Pill arrows (Dec 15).** Right-click a card → "Fields on … cards…": a link or
+  backlink field now has an "arrows" button after its pin. It opens a list of the
+  PILLS' own relations (for a Batch card's Files: Inputs/"Used in", Outputs…); tick
+  one and every pill of a record that has NO card on the canvas draws that link to
+  the cards that are here, from the pill's own line at the card's left or right edge.
+  The link field's colour, direction, legend entry and the arrows switch all apply;
+  the arrow can be selected and removed like any link. A field with any ticked lists
+  EVERY pill (no "+N more", never a count). A pill dragged out to its own card hands
+  its arrows to that card. A folded card draws them from its edge. Saved with the
+  card settings (shared look, or the canvas's own).
+  To look at: twelve arrows leaving one card edge — do they read, or should they fan;
+  an arrow whose pill is on the far side of the card from its target (it leaves by
+  the nearer edge and may cross the card's neighbours); the "arrows" button and its
+  list inside the Fields menu in all three themes; a long batch (40 files) as one
+  tall card.
+
 - **A new stack starts from the canvas's context (Dec 14).** Right-click → "New stack
   here…" now asks WHICH TABLE as swatches (like "New record here, in…"), and the editor
   opens with the filter already holding what a new record here would be linked to —

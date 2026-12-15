@@ -435,6 +435,17 @@
                    :title="hideEmpty ? 'Shown on the card even when empty' : 'Shown even when empty — once the toolbar\'s “empty: hidden” is on'">
               <input type="checkbox" :checked="f.pinned" :disabled="!f.on" @change="togglePin(f.id)" /> pin
             </label>
+            <!-- PILL ARROWS (contract/pillArrows.ts): which of its pills' own links this field draws from each pill. -->
+            <button v-if="f.arrowChoices.length" class="field-arrows" :class="{ on: f.arrows.length > 0, open: arrowsOpen === f.id }" :disabled="!f.on"
+                    :title="f.arrows.length ? `Each ${f.pillTable} pill draws its ${f.arrowNames} to the cards on the canvas` : `Let each ${f.pillTable} pill on the card draw that record's own links to the cards on the canvas`"
+                    @click="arrowsOpen = arrowsOpen === f.id ? null : f.id">arrows{{ f.arrows.length ? ` · ${f.arrows.length}` : '' }}</button>
+            <div v-if="arrowsOpen === f.id && f.on" class="field-arrow-list">
+              <p class="ctx-note">From each {{ f.pillTable }} pill, draw its:</p>
+              <label v-for="g in f.arrowChoices" :key="g.id" class="field-arrow" :data-field="g.id">
+                <input type="checkbox" :checked="f.arrows.includes(g.id)" @change="togglePillArrow(f.id, g.id)" /> {{ g.name }}
+              </label>
+              <p class="ctx-note">A pill whose record has its own card here draws none — the card does. With any ticked, the card lists every {{ f.pillTable }} pill.</p>
+            </div>
           </div>
         </div>
         <p class="ctx-note">The title is always the primary field (★ in the grid).<template v-if="!hideEmpty"> Empty fields are shown on this canvas — “empty: shown” in the toolbar switches that.</template></p>
@@ -476,11 +487,12 @@ import { choicesOf } from '../../contract/values';
 import type { ArrowLink } from './ArrowLayer.vue';
 import { linkKey } from '../state';
 import { alignRects, bezierPath, distributeRects, rectsIntersect, type AlignMode, type AnchorSide, type Placed, type Point } from '../canvas/geometry';
-import { CanvasConfig, stackContextFilters, attachLook, cardFieldsFor, copyLook, detachLook, glowOf, hasLook, hidesEmpty, lookEdit, lookOf, lookPart, lookTables, ownsLook, pinnedFieldsFor, promoteLook, rulesFor, type CanvasLook } from '../../contract/canvasConfig';
+import { CanvasConfig, pillArrowsFor, stackContextFilters, attachLook, cardFieldsFor, copyLook, detachLook, glowOf, hasLook, hidesEmpty, lookEdit, lookOf, lookPart, lookTables, ownsLook, pinnedFieldsFor, promoteLook, rulesFor, type CanvasLook } from '../../contract/canvasConfig';
 import { legendOf, paintsOf, type ColorRule, type Paints } from '../../contract/colorRules';
 import ColorRules from './ColorRules.vue';
 import { timelineStrip } from '../../contract/timelineStrip';
-import { CARD_COMPARE_SLOT, CARD_STRIP_LANES, CARD_W, defaultCardWidth, effectiveHeight, fitCardWidth, lineCount, linkHandleAt, visibleRows, wrapTitle } from '../canvas/cardLayout';
+import { CARD_COMPARE_SLOT, CARD_STRIP_LANES, CARD_W, defaultCardWidth, effectiveHeight, fitCardWidth, lineCount, linkHandleAt, pillPortY, visibleRows, wrapTitle } from '../canvas/cardLayout';
+import { pillArrowChoices, pillArrows, pillTableOf } from '../../contract/pillArrows';
 import { inHand, lifted, putAllDown, toggleHeld } from '../hand';
 import CompareExamine from './CompareExamine.vue';
 import { compareOf, compareRows } from '../../contract/compare';
@@ -492,7 +504,7 @@ import type { Rect } from '../canvas/geometry';
 import { useViewport } from '../canvas/useViewport';
 import { useCardDrag } from '../canvas/useCardDrag';
 import { useBoxSelection, useCardResize } from '../canvas/useCardResize';
-import ArrowLayer from './ArrowLayer.vue';
+import ArrowLayer, { arrowKeyOf as arrowLinkKey } from './ArrowLayer.vue';
 import RecordCard from './RecordCard.vue';
 import StackFrame from './StackFrame.vue';
 import StackEditor from './StackEditor.vue';
@@ -619,7 +631,9 @@ function rowFor(rec: RecordRow, f: FieldRow): CardRow {
       : derived.backlinkOf(rec.id, f) ?? [];
     if (broken) return { id: f.id, name: f.name, broken: true, text: `broken ${f.type}` };
     // Shown as a COUNT (contract/pills.ts): ONE line, however many — still in its colour.
-    const count = derived.countOf(rec.id, f);
+    // PILL ARROWS on (contract/pillArrows.ts): every pill is an arrow's origin, so every pill is drawn — never a count, never "+N more".
+    const arrowsOn = pillArrowsOf(rec.table_id).has(f.id) && !j && f.type !== 'lookup';
+    const count = arrowsOn ? null : derived.countOf(rec.id, f);
     if (count) return { id: f.id, name: f.name, derived: true, text: count.n ? count.noun : '', count: count.n || undefined, countTitle: count.title,
       color, link: f.type === 'link' || !!j };
     // A junction column's pairs are lines like any link row's — the first beside the field's
@@ -631,7 +645,7 @@ function rowFor(rec: RecordRow, f: FieldRow): CardRow {
     const here = ids?.map((id) => placedHere.value.has(id));
     const anyHere = !!here?.some(Boolean);
     const warns = f.type === 'link' && ids ? ids.map((id) => derived.pillWarning(rec.id, f.id, id)) : undefined;
-    return { id: f.id, name: f.name, derived: true, text: texts.join(', '), lines: texts.length > 1 ? texts : undefined,
+    return { id: f.id, name: f.name, derived: true, text: texts.join(', '), lines: texts.length > 1 ? texts : undefined, ...(arrowsOn ? { all: true } : {}),
       ids, here: anyHere ? here : undefined, warns: warns?.some(Boolean) ? warns : undefined, color, link: f.type === 'link' || !!j, junction: !!j, rows,
       statuses: j ? rows!.map((row) => derived.junctionRow(row)?.status ?? '') : undefined,
       statusW: j ? capsuleWidth(rows!.map((row) => derived.junctionRow(row)?.status ?? ''), 11) : undefined,
@@ -690,6 +704,7 @@ const rowFields = (tableId: string) => shownFields(tableId).filter((f) => f.type
  */
 const hideEmpty = computed(() => hidesEmpty(look.value));
 const pinnedOf = (tableId: string) => pinnedFieldsFor(look.value, tableId);
+const pillArrowsOf = (tableId: string) => pillArrowsFor(look.value, tableId);
 function cardRows(rec: RecordRow, paint?: Paints): CardRow[] {
   const verdicts = derived.fieldVerdicts(rec.id);
   const rows = rowFields(rec.table_id).map((f) => {
@@ -1437,7 +1452,7 @@ const defaultAmbiguities = computed(() => {
              data. It is one Ctrl+Z either way. */
 
 const selectedLink = ref<ArrowLink | null>(null);
-const keyOfLink = (l: ArrowLink) => `${l.field_id}|${l.from_record}|${l.to_record}`;
+const keyOfLink = (l: ArrowLink) => arrowLinkKey(l);
 const selectedLinkKey = computed(() => {
   const l = selectedLink.value;
   // A peer (or our own Remove) may have deleted it: a selection must not outlive its link.
@@ -1905,9 +1920,34 @@ function toggleFieldArrows(fieldId: string) {
 }
 const legendOpen = ref(false);
 
+/* PILL ARROWS (contract/pillArrows.ts): for a card whose look says so, each pill of a
+   record that has NO card here draws that record's chosen links to the cards that are
+   here — from the pill's own line on the card (cardLayout `pillPortY`), or from the
+   card's edge when that line is not drawn (folded, or clipped by a hand-set height). */
+const pillLinks = computed<ArrowLink[]>(() => {
+  const out: ArrowLink[] = [];
+  const placed = (id: string) => cardRects.value.has(id);
+  for (const c of cards.value) {
+    const rec = store.state.records.get(c.recordId);
+    const conf = rec ? pillArrowsOf(rec.table_id) : null;
+    if (!rec || !conf?.size) continue;
+    const h = cardRects.value.get(c.recordId)!.h;
+    c.rows.forEach((row, index) => {
+      const chosen = conf.get(row.id);
+      if (!chosen || !row.all || !row.ids?.length) return;
+      const draw = chosen.map((id) => store.state.fields.get(id)).filter((g): g is FieldRow => !!g);
+      for (const a of pillArrows({ card: c.recordId, rowField: row.id, pills: row.ids, draw, linked: derived.idsOf, placed })) {
+        out.push({ field_id: a.field_id, from_record: a.from_record, to_record: a.to_record,
+          stand: { end: a.stand.end, card: c.recordId, y: pillPortY(index, a.stand.index, h, c.collapsed, c.rows, c.titleLines.length) } });
+      }
+    });
+  }
+  return out;
+});
 const linksOnCanvas = computed<ArrowLink[]>(() => [
   ...[...store.state.links.values()].filter((l) => cardRects.value.has(l.from_record) && cardRects.value.has(l.to_record)),
   ...junctionArrows.value,
+  ...pillLinks.value,
 ]);
 
 /** Every relationship that HAS an arrow on this canvas, for the legend. */
@@ -2396,8 +2436,31 @@ const fieldChoices = computed(() => {
   const pinned = pinnedOf(menuTableId.value);
   return fieldsOf(store.state, menuTableId.value)
     .filter((f) => f.key !== primaryKey)          // the title; always shown, never listed
-    .map((f) => ({ id: f.id, name: f.name, on: on.has(f.id), pinned: pinned.has(f.id) }));
+    .map((f) => {
+      const choices = pillArrowChoices(f, allFields.value, isJunctionId);
+      const arrows = (pillArrowsOf(menuTableId.value).get(f.id) ?? []).filter((id) => choices.some((g) => g.id === id));
+      return { id: f.id, name: f.name, on: on.has(f.id), pinned: pinned.has(f.id),
+        arrowChoices: choices.map((g) => ({ id: g.id, name: g.name })), arrows,
+        arrowNames: arrows.map((id) => choices.find((g) => g.id === id)!.name).join(', '),
+        pillTable: store.state.tables.get(pillTableOf(f, allFields.value, isJunctionId) ?? '')?.singular_name || store.state.tables.get(pillTableOf(f, allFields.value, isJunctionId) ?? '')?.name || '' };
+    });
 });
+const allFields = computed(() => [...store.state.fields.values()]);
+const isJunctionId = (tableId: string) => store.state.tables.get(tableId)?.kind === 'junction';
+/** Which field's "arrows" list is open in the Fields menu. */
+const arrowsOpen = ref<string | null>(null);
+function togglePillArrow(cardFieldId: string, drawFieldId: string) {
+  const tableId = menuTableId.value;
+  editLook((l) => {
+    const all = { ...(l.pillArrows ?? {}) }, ofTable = { ...(all[tableId] ?? {}) };
+    const now = new Set(ofTable[cardFieldId] ?? []);
+    if (now.has(drawFieldId)) now.delete(drawFieldId); else now.add(drawFieldId);
+    if (now.size) ofTable[cardFieldId] = [...now]; else delete ofTable[cardFieldId];
+    if (Object.keys(ofTable).length) all[tableId] = ofTable; else delete all[tableId];
+    const { pillArrows: _, ...rest } = l;
+    return Object.keys(all).length ? { ...rest, pillArrows: all } : rest;
+  });
+}
 // A FUNCTION DECLARATION, deliberately: it is hoisted. As a `const` arrow it sat below
 // the defaults bar's setup code, which reads the config immediately (an `immediate`
 // watcher) — "Cannot access 'parsedConfig' before initialization", and every canvas
@@ -2732,6 +2795,14 @@ onUnmounted(() => {
 .field-choice .field-pin { flex: none; display: flex; gap: 4px; align-items: center; padding: 3px 8px 3px 4px; cursor: pointer; font-size: 11px; color: var(--text-muted); }
 .field-choice .field-pin.on { color: var(--text-primary); }
 .field-choice .field-pin.dim { opacity: 0.55; }
+.field-choice { flex-wrap: wrap; }
+.field-choice .field-arrows { flex: none; width: auto; padding: 1px 7px; margin-right: 6px; font-size: 11px; border: 1px solid var(--border-main); border-radius: 9px; background: none; color: var(--text-muted); cursor: pointer; }
+.field-choice .field-arrows.on { color: var(--text-primary); border-color: var(--accent); }
+.field-choice .field-arrows.open { background: var(--accent-ring); }
+.field-choice .field-arrows:disabled { opacity: 0.45; cursor: default; }
+.field-arrow-list { flex: 1 0 100%; margin: 2px 8px 6px 26px; padding: 4px 8px; border-radius: 6px; background: var(--bg-app); }
+.field-arrow-list .ctx-note { margin: 2px 0; padding: 0; }
+.field-arrow { display: flex; gap: 6px; align-items: center; padding: 2px 0; font-size: 12px; cursor: pointer; }
 .field-choice .field-pin input:disabled { opacity: 0.3; }
 .canvas-controls .hide-empty.active { color: var(--accent); }
 .canvas-controls .look-chip { border: 1px solid var(--border-main); border-radius: 10px; padding: 0 8px; }

@@ -72,13 +72,14 @@ export function anchorPoint(r: Rect, side: AnchorSide, offset = 4): Point {
 export const FLOW_BIAS = 250;
 const LEAVES: ReadonlySet<AnchorSide> = new Set(['right', 'bottom']);
 const ARRIVES: ReadonlySet<AnchorSide> = new Set(['left', 'top']);
-export function bestSides(from: Rect, to: Rect, flow = false): { from: AnchorSide; to: AnchorSide } {
+export function bestSides(from: Rect, to: Rect, flow = false, only?: { from?: AnchorSide[]; to?: AnchorSide[] }): { from: AnchorSide; to: AnchorSide } {
+  // `only` narrows an end's edges: a PILL's line inside a card can only be left by the card's left or right edge.
   const sides: AnchorSide[] = ['top', 'bottom', 'left', 'right'];
   let best = { from: 'right' as AnchorSide, to: 'left' as AnchorSide };
   let bestScore = Infinity;
 
-  for (const a of sides) {
-    for (const b of sides) {
+  for (const a of only?.from ?? sides) {
+    for (const b of only?.to ?? sides) {
       const pa = anchorPoint(from, a, 0);
       const pb = anchorPoint(to, b, 0);
       const dist = Math.hypot(pb.x - pa.x, pb.y - pa.y);

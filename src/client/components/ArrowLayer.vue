@@ -1,5 +1,8 @@
 <!--
-  Relationship arrows: one per link whose two records are both on the canvas.
+  Relationship arrows: one per link whose two records are both on the canvas — and, for
+  a card whose pills draw arrows (contract/pillArrows.ts), one per link of a record that
+  is only a PILL here: that end hangs on the pill's line, at the listing card's left or
+  right edge (`stand`), or on the card's edge when the line is not drawn (folded).
 
   WHERE AN ARROW ATTACHES: the CARD's edge, on whichever sides give the shortest
   run (`bestSides`) — folded or not, whatever fields it shows. An arrow is a
@@ -52,16 +55,30 @@
   </svg>
 </template>
 
+<script lang="ts">
+/** An end that is drawn at the card LISTING the record as a pill: `y` is the pill's line from that card's top, null when the line is not drawn (the card's edge then). */
+export interface ArrowStand { end: 'from' | 'to'; card: string; y: number | null }
+/** What an arrow is keyed, selected and pulsed by. A stood-in arrow names its card too: one record may be a pill on two cards. */
+/**
+ * A link, or a JUNCTION ROW drawn as one (sql/016): `field_id` is then the junction
+ * TABLE's id (what the style, legend and hide-list key on), `junction` the row, and
+ * `label` what the selected arrow says — its status, not a field name.
+ */
+export interface ArrowLink { field_id: string; from_record: string; to_record: string; junction?: string; label?: string; stand?: ArrowStand }
+export const arrowKeyOf = (l: { field_id: string; from_record: string; to_record: string; stand?: ArrowStand }) =>
+  `${l.field_id}|${l.from_record}|${l.to_record}${l.stand ? `|@${l.stand.card}` : ''}`;
+</script>
+
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
-  anchorPoint, arrowheadPath, bestSides, bezierMid, bezierPath, type Point, type Rect,
+  anchorPoint, arrowheadPath, bestSides, bezierMid, bezierPath, type AnchorSide, type Point, type Rect,
 } from '../canvas/geometry';
 import type { ArrowStyle } from '../../contract/arrows';
 
 const props = defineProps<{
   transform: { x: number; y: number; scale: number };
-  links: Array<{ field_id: string; from_record: string; to_record: string; label?: string }>;
+  links: Array<{ field_id: string; from_record: string; to_record: string; label?: string; stand?: ArrowStand }>;
   rects: Map<string, Rect>;
   styles?: Map<string, ArrowStyle>;
   /** The selected cards: arrows touching none of them dim (focus mode). Null/empty = no dimming. */
@@ -88,8 +105,11 @@ const svgTransform = computed(
 const arrows = computed(() => {
   const out: Array<{ key: string; fieldId: string; path: string; head: string; touches: string[]; color?: string; mid: Point; link: typeof props.links[number] }> = [];
   for (const l of props.links) {
-    const from = props.rects.get(l.from_record);
-    const to = props.rects.get(l.to_record);
+    // A stood-in end is drawn at the card that LISTS the record: a thin rect on the pill's line, as wide as the card.
+    const card = l.stand ? props.rects.get(l.stand.card) : undefined;
+    const pill = l.stand && card ? (l.stand.y === null ? card : { x: card.x, y: card.y + l.stand.y - 1, w: card.w, h: 2 }) : undefined;
+    const from = l.stand?.end === 'from' ? pill : props.rects.get(l.from_record);
+    const to = l.stand?.end === 'to' ? pill : props.rects.get(l.to_record);
     if (!from || !to) continue;   // endpoint not on this canvas
 
     // Every arrow anchors to the CARD — never to a field's row (see the header) — on
@@ -98,15 +118,17 @@ const arrows = computed(() => {
     // `reversed` swaps which record is the tail; the rule is about the arrow as drawn.
     const style = props.styles?.get(l.field_id);
     const [tailRect, tipRect] = style?.reversed ? [to, from] : [from, to];
-    const edge = bestSides(tailRect, tipRect, true);
+    const sideways: AnchorSide[] | undefined = l.stand && l.stand.y !== null ? ['left', 'right'] : undefined;
+    const pillIsTail = !!l.stand && ((l.stand.end === 'from') !== !!style?.reversed);
+    const edge = bestSides(tailRect, tipRect, true, sideways ? (pillIsTail ? { from: sideways } : { to: sideways }) : undefined);
     const tail = { side: edge.from, p: anchorPoint(tailRect, edge.from) };
     const tip = { side: edge.to, p: anchorPoint(tipRect, edge.to) };
     out.push({
-      key: `${l.field_id}|${l.from_record}|${l.to_record}`,
+      key: arrowKeyOf(l),
       fieldId: l.field_id,
       path: bezierPath(tail.p, tail.side, tip.p, tip.side),
       head: arrowheadPath(tip.p, tip.side),
-      touches: [l.from_record, l.to_record],
+      touches: l.stand ? [l.from_record, l.to_record, l.stand.card] : [l.from_record, l.to_record],
       color: style?.color,
       mid: bezierMid(tail.p, tail.side, tip.p, tip.side),
       link: l,
@@ -115,12 +137,6 @@ const arrows = computed(() => {
   return out;
 });
 
-/**
- * A link, or a JUNCTION ROW drawn as one (sql/016): `field_id` is then the junction
- * TABLE's id (what the style, legend and hide-list key on), `junction` the row, and
- * `label` what the selected arrow says — its status, not a field name.
- */
-export interface ArrowLink { field_id: string; from_record: string; to_record: string; junction?: string; label?: string }
 const selectedArrow = computed(() => {
   const a = props.selectedKey ? arrows.value.find((x) => x.key === props.selectedKey) : undefined;
   return a ? { mid: a.mid, label: a.link.label ?? props.fieldNames?.get(a.fieldId) ?? 'link' } : null;
