@@ -31,7 +31,7 @@ import { invoke, isDesktop, jobs, notice } from '../desktop';
 import { askFull, confirmDialog } from '../dialogs';
 import { resolveMap, type Recipe, type TablesTools } from '../../contract/tools';
 import { layoutFromTimeline, summarise, shapeOf, TimelineAudio, formatNumberField } from '../../contract/shapes';
-import { conflicts, timelinePaths, type Conflict } from '../../contract/resolveLinks';
+import { conflicts, pathIndex, timelinePaths, type Conflict } from '../../contract/resolveLinks';
 import { mappedData } from './fileDrop';
 
 export interface ResolveProject { version: string; project: string; timelines: string[]; current: string | null }
@@ -78,18 +78,20 @@ export interface LinkPlan {
  * when the target table has none (then nothing matches and the plan says why).
  * `single_target`: one match is taken and the rest reported as missing-by-rule.
  */
-export function planLinks(field: FieldRow, paths: string[], targets: Array<{ id: string; path: unknown }>, linked: string[], pathColumn: boolean, tableName: string): LinkPlan {
+export function planLinks(field: FieldRow, paths: string[], targets: Array<{ id: string; path: unknown; manifest?: unknown }>, linked: string[], pathColumn: boolean, tableName: string): LinkPlan {
   if (!pathColumn) return { field, add: [], kept: 0, missing: [], problem: `${field.name}: ${tableName} has no path column for the tool to match on (its File drop recipe maps no Path)` };
-  const byPath = new Map<string, string>();
-  for (const t of targets) if (typeof t.path === 'string' && t.path && !byPath.has(t.path)) byPath.set(t.path, t.id);
+  // A record stands for its path AND its manifest's members: six mono WAVs on six
+  // tracks are one 5.1 File record, linked once (contract/resolveLinks.ts `filePaths`).
+  const byPath = pathIndex(targets);
   const add: LinkPlan['add'] = [], missing: string[] = [];
-  let kept = 0;
+  const keptIds = new Set<string>();
   for (const p of paths) {
     const id = byPath.get(p);
     if (!id) { missing.push(p); continue; }
-    if (linked.includes(id)) { kept++; continue; }
+    if (linked.includes(id)) { keptIds.add(id); continue; }
     if (!add.some((a) => a.id === id)) add.push({ id, path: p });
   }
+  const kept = keptIds.size;
   if (field.options?.single === true && add.length + kept > 1) {
     const extra = add.splice(kept ? 0 : 1);
     for (const e of extra) missing.push(`${e.path} (the field links one record; it already has one)`);
@@ -168,9 +170,9 @@ export async function ingestFromResolve(store: Store, recordId: string, label: s
   if (linkField) {
     const target = String(linkField.options?.target_table_id ?? '');
     if (store.state.tables.has(target)) await store.loadTable(target);
-    const pathKey = pathKeyOf(store, target);
+    const pathKey = filesystemKeyOf(store, target, 'path'), manifestKey = filesystemKeyOf(store, target, 'manifest');
     const linked = [...store.state.links.values()].filter((l) => l.field_id === linkField.id && l.from_record === recordId).map((l) => l.to_record);
-    plan = planLinks(linkField, timelinePaths(read.outputs.audio_tracks), recordsOf(store.state, target).map((r) => ({ id: r.id, path: pathKey ? r.data[pathKey] : undefined })), linked, !!pathKey, store.state.tables.get(target)?.name ?? 'the target table');
+    plan = planLinks(linkField, timelinePaths(read.outputs.audio_tracks), recordsOf(store.state, target).map((r) => ({ id: r.id, path: pathKey ? r.data[pathKey] : undefined, manifest: manifestKey ? r.data[manifestKey] : undefined })), linked, !!pathKey, store.state.tables.get(target)?.name ?? 'the target table');
   }
 
   // ── the overwrite check: ask FIRST, then write (dialogs.ts)
@@ -206,9 +208,9 @@ export async function ingestFromResolve(store: Store, recordId: string, label: s
   for (const m of plan?.missing ?? []) notice(`${name}: not linked — no record of ${store.state.tables.get(String(linkField!.options?.target_table_id ?? ''))?.name ?? 'the target table'} at ${m}`, 'warn');
 }
 
-/** The field KEY a table's File drop recipe writes `filesystem.path` to, if any (as fileDrop.ts's `pathKeyOf`, without its import cycle). */
-function pathKeyOf(store: Store, tableId: string): string | undefined {
+/** The field KEY a table's File drop recipe writes a filesystem output ("path", "manifest") to, if any (as fileDrop.ts's `filesystemKey`, without its import cycle). */
+function filesystemKeyOf(store: Store, tableId: string, output: string): string | undefined {
   const recipe = (store.state.tables.get(tableId)?.tools as Partial<TablesTools> | undefined)?.file_drop;
   const fs = recipe?.steps.find((s) => s.analyzer === 'filesystem');
-  return fs ? resolveMap(fs, fieldsOf(store.state, tableId)).get('path') : undefined;
+  return fs ? resolveMap(fs, fieldsOf(store.state, tableId)).get(output) : undefined;
 }

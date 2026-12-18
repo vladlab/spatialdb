@@ -195,14 +195,20 @@ and the warning must know which inputs are audio.)
 Routing: for a link field, the target table's path column is the one its own File
 drop recipe maps `filesystem.path` to (`pathKeyOf`); if the target table has no
 such column, the output is skipped with a notice ("*Files* has no path column for
-the tool to match on"). A clip path that matches a record's path EXACTLY links it
-(`link.add`); a path already linked is left alone; one that matches nothing is
+the tool to match on"). A clip path that matches one of a record's paths EXACTLY
+links it (`link.add`). A record's paths (`filePaths`, amended Dec 17) are its path
+column AND, when its manifest lists members (a `channel_set` — a 5.1 as six mono
+WAVs, an L/R stereo pair — or a `bundle`), each member joined onto it: such a
+record's path is the FOLDER, while Resolve names each clip by its own file. Six
+mono clips of one set link it once. A path already linked is left alone; one that matches nothing is
 reported ("not linked — no record of *Files* at /mnt/…") and NEVER creates a row.
 **Nothing is ever unlinked by the tool**, so a link made by hand survives every
 ingest and this field never appears in the overwrite dialog. A `single_target`
 link field takes the first match and reports the rest.
 
-**The warning** (`contract/resolveLinks.ts`, pure; shown through
+**The warning** (amended Dec 17: a multi-file record is on the timeline when ANY
+of its `filePaths` is, and a `channel_set` is audio even with no Media column)
+(`contract/resolveLinks.ts`, pure; shown through
 `derived.fieldVerdicts` as the compare engine's `VerdictMark`, kind `warn`): for a
 record of a table with the Resolve tool on, whose recipe maps BOTH `audio_files`
 (→ the link field) and `audio_tracks` (→ the Audio tracks field), every linked

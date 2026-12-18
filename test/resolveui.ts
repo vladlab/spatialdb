@@ -24,8 +24,12 @@ function check(label: string, ok: boolean, detail = '') {
 const calls: Array<{ cmd: string; args: any }> = [];
 let timelinesError = '';
 let readDelay = 0;
-const project = { version: '20.1.0', project: 'Duke', timelines: ['EP102_OEV1', 'EP101_OEV3', 'ep101_oev10', 'EP101_OEV2'], current: 'EP101_OEV3' };   // Resolve's own order: by creation
-const readOf = (name: string) => ({
+const project = { version: '20.1.0', project: 'Duke', timelines: ['EP102_OEV1', 'EP101_OEV3', 'ep101_oev10', 'EP101_OEV2', 'EP101_OEV4_mono'], current: 'EP101_OEV3' };   // Resolve's own order: by creation
+/** A timeline cut from a 5.1 delivered as six mono WAVs: six mono tracks, one file each (Dec 17). */
+const MONO51 = ['L', 'R', 'C', 'LFE', 'Ls', 'Rs'];
+const monoTracks = () => ({ tracks: MONO51.map((c, i) => ({ index: i + 1, name: `A${i + 1}`, format: 'mono', clips: [{ name: `EP101_Mix_51_${c}.wav`, path: `/mnt/post/EP101_51/EP101_Mix_51_${c}.wav`, start: '00:59:30:00', end: '01:52:15:16', frames: 75976 }] })) });
+const readOf = (name: string) => name === 'EP101_OEV4_mono' ? { ...readOf0(name), outputs: { ...readOf0(name).outputs, audio_tracks: monoTracks() } } : readOf0(name);
+const readOf0 = (name: string) => ({
   outputs: {
     'resolve.version': '20.1.0', project: 'Duke', timeline_name: name, dimensions: '1920×1080', width: 1920, height: 1080,
     frame_rate: 23.976, drop_frame: false, start_timecode: '00:59:30:00', end_timecode: '01:52:15:16', duration: '00:52:45:16', duration_frames: 75976,
@@ -172,7 +176,7 @@ async function main() {
     await menu.find('.resolve-ingest').trigger('click');
     check('the shell is asked for the timelines first', await until(() => calls.some((c) => c.cmd === 'resolve_timelines')));
     check('a picker asks which timeline, naming the record, the project and the Resolve version', await until(() => dialogs.seen.includes('Ingest info from Resolve')) && /Onto “EP101_OEV3”/.test(dialogs.bodies[0]) && /from project “Duke” · Resolve 20\.1\.0/.test(dialogs.bodies[0]), dialogs.bodies[0]);
-    check('the timelines are listed alphabetically, numbers by value and case aside (OEV2 < OEV3 < oev10), the current one marked', JSON.stringify(dialogs.lists[0]) === JSON.stringify(['EP101_OEV2', 'EP101_OEV3 (current)', 'ep101_oev10', 'EP102_OEV1']), JSON.stringify(dialogs.lists));
+    check('the timelines are listed alphabetically, numbers by value and case aside (OEV2 < OEV3 < oev10), the current one marked', JSON.stringify(dialogs.lists[0]) === JSON.stringify(['EP101_OEV2', 'EP101_OEV3 (current)', 'EP101_OEV4_mono', 'ep101_oev10', 'EP102_OEV1']), JSON.stringify(dialogs.lists));
     check('left as it was, it reads the CURRENT timeline', await until(() => calls.some((c) => c.cmd === 'resolve_read')) && calls.find((c) => c.cmd === 'resolve_read')!.args.timeline === 'EP101_OEV3', JSON.stringify(calls));
     const row3 = await untilDb(`select data from records where id = '${oev3}'`, (r) => r[0]?.data?.audio_tracks !== undefined);
     const d3 = row3[0].data;
@@ -263,6 +267,29 @@ async function main() {
     await menu.find('.resolve-ingest').trigger('click');
     check('when Resolve is not there, a notice says what the shell said', await until(() => /Resolve — Resolve did not answer/.test(noticesText())), noticesText());
     timelinesError = '';
+
+    console.log('\nRU3m. A 5.1 dropped as six mono WAVs is ONE File record — six clips link it once (Dec 17)');
+    const fileSet = randomUUID();
+    await post([{ type: 'record.create', id: fileSet, tableId: tFiles, data: { name: 'EP101_Mix_51', path: '/mnt/post/EP101_51', media: 'audio',
+      manifest: { kind: 'channel_set', members: MONO51.map((c) => ({ path: `EP101_Mix_51_${c}.wav`, channel: c, size: 1000 })) } } }]);
+    // Wait until the page HAS the new record (it streams in): look at Files, then back to Edits.
+    await go(tFiles, 5);
+    check('the channel-set File record has reached the page', w.findAll('.gridview tr.row').length === 5);
+    await go(tEdits, 2);
+    calls.length = 0;
+    dialogs.choice = 'EP101_OEV4_mono';
+    menu = await rowMenuFor('EP101_OEV2');
+    await menu.find('.resolve-ingest').trigger('click');
+    check('the six mono clips link the channel-set record — once', (await untilDb(`select count(*)::int n from links where field_id = '${fLink}' and from_record = '${oev2}'`, (r) => r[0]?.n === 1))[0].n === 1 && JSON.stringify(await linksOf(oev2)) === JSON.stringify([fileSet]), JSON.stringify(await linksOf(oev2)));
+    check('…the notice says one file linked, and none of the six paths is reported as having no record', await until(() => /EP101_OEV2: Resolve done — \d+ fields, 1 file linked/.test(noticesText())) && !/no record of Files at \/mnt\/post\/EP101_51/.test(noticesText()), noticesText());
+    const cellSet = () => cellOf('EP101_OEV4_mono', 'Inputs');
+    check('…and the linked set is NOT marked as off the timeline', await until(() => cellSet().findAll('.pill').length === 1) && !cellSet().find('.cell-verdict').exists() && !cellSet().find('.pill.warned').exists());
+    await until(() => !w.find('.dlg').exists(), 3000);
+    dialogs.choice = 'EP101_OEV4_mono';
+    menu = await rowMenuFor('EP101_OEV4_mono');
+    await menu.find('.resolve-ingest').trigger('click');
+    check('ingesting again: the set counts as ONE already-linked file, not six', await until(() => /EP101_OEV4_mono: Resolve done — \d+ fields, 0 files linked \(1 already\)/.test(noticesText())), noticesText());
+    await until(() => !w.find('.dlg').exists(), 3000);
 
     /* ── the canvas card and the kanban card ─────────────────────────────── */
     console.log('\nRU4. The same item on a canvas card and a kanban card');

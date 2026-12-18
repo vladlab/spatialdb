@@ -404,10 +404,10 @@ export function useDerived(store: Store) {
     const cfg = r ? resolveFieldsOf.value.get(r.table_id) : undefined;
     if (!r || !cfg || r.data[cfg.tracksKey] === undefined) return null;
     const target = String(cfg.linkField.options?.target_table_id ?? '');
-    const pathKey = filesystemKeyOf(target, 'path'), mediaKey = filesystemKeyOf(target, 'media');
+    const pathKey = filesystemKeyOf(target, 'path'), mediaKey = filesystemKeyOf(target, 'media'), manifestKey = filesystemKeyOf(target, 'manifest');
     const linked = linksFrom(recordId, cfg.linkField.id).flatMap((id) => {
       const f = store.state.records.get(id);
-      return f ? [{ id, label: labelOfId(id), path: pathKey ? f.data[pathKey] : undefined, media: mediaKey ? f.data[mediaKey] : undefined }] : [];
+      return f ? [{ id, label: labelOfId(id), path: pathKey ? f.data[pathKey] : undefined, media: mediaKey ? f.data[mediaKey] : undefined, manifest: manifestKey ? f.data[manifestKey] : undefined }] : [];
     });
     return new Map([[cfg.linkField.id, inputWarnings(linked, r.data[cfg.tracksKey])]]);
   }

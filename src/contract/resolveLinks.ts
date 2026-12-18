@@ -11,8 +11,9 @@
  *     picture included (Oct 26) — so the tool never owns that field: an ingest
  *     ADDS the mix files it finds and removes nothing, and a link made by hand is
  *     checked, not overwritten. The check: every linked file that IS AUDIO and
- *     whose path is not among the clip paths of the record's Audio tracks value
- *     is marked, with the reason. Derived live from the record (the links, the
+ *     none of whose paths (`filePaths`: its own, and a channel set's or bundle's
+ *     members) is among the clip paths of the record's Audio tracks value is
+ *     marked, with the reason. Derived live from the record (the links, the
  *     targets' path and media columns, the `timeline_audio` value); nothing is
  *     stored, so a re-ingest or a relink corrects it by itself.
  *
@@ -21,7 +22,38 @@
  *     is not a conflict.
  */
 
-import { TimelineAudio } from './shapes.js';
+import { Manifest, TimelineAudio } from './shapes.js';
+
+/* ── which file paths a File record stands for ────────────────────────────── */
+
+/**
+ * Every absolute path one File record stands for: its own path, and — when its
+ * manifest lists members — each member joined onto it. A 5.1 dropped as six mono
+ * WAVs is ONE record whose path is the FOLDER (classify.rs `channel_set`), while
+ * Resolve names each clip by its own file; matching on the record's path alone
+ * never found it (the owner, Dec 17). The same goes for an L/R stereo pair, and
+ * for an IMF/DCP bundle whose MXF is cut in. A sequence lists no members (pattern
+ * + range only) and is picture anyway. Pure; the join keeps the path's separator.
+ */
+export function filePaths(path: unknown, manifest?: unknown): string[] {
+  if (typeof path !== 'string' || !path) return [];
+  const m = Manifest.safeParse(manifest);
+  if (!m.success || (m.data.kind !== 'channel_set' && m.data.kind !== 'bundle')) return [path];
+  const sep = path.includes('/') || !path.includes('\\') ? '/' : '\\';
+  const base = path.replace(/[\\/]+$/, '');
+  return [path, ...m.data.members.map((x) => `${base}${sep}${x.path.split(/[\\/]/).join(sep)}`)];
+}
+
+/**
+ * The lookup an ingest links by: each path any record stands for → that record.
+ * The first record to claim a path keeps it (two records for one file is a data
+ * problem the drop rules already refuse).
+ */
+export function pathIndex(targets: Array<{ id: string; path?: unknown; manifest?: unknown }>): Map<string, string> {
+  const byPath = new Map<string, string>();
+  for (const t of targets) for (const p of filePaths(t.path, t.manifest)) if (!byPath.has(p)) byPath.set(p, t.id);
+  return byPath;
+}
 
 /* ── which linked files are audio ─────────────────────────────────────────── */
 
@@ -32,16 +64,18 @@ import { TimelineAudio } from './shapes.js';
  */
 export const AUDIO_EXTENSIONS = ['wav', 'aif', 'aiff', 'bwf', 'flac', 'mp3', 'aac', 'ac3', 'ec3', 'eac3', 'm4a', 'caf', 'w64', 'rf64'] as const;
 
-/** What the check knows about one linked file: its path column and Media column, when the table has them. */
-export interface LinkedFile { id: string; label: string; path?: unknown; media?: unknown }
+/** What the check knows about one linked file: its path, Media and Manifest columns, when the table has them. */
+export interface LinkedFile { id: string; label: string; path?: unknown; media?: unknown; manifest?: unknown }
 
 /**
  * Is this linked file audio? The Media column decides when it says anything (the
  * File drop classifier's word: "audio" / "video" / …); else the path's extension;
  * else unknown (null) — and an unknown file is never flagged.
  */
-export function isAudioFile(f: { path?: unknown; media?: unknown }): boolean | null {
+export function isAudioFile(f: { path?: unknown; media?: unknown; manifest?: unknown }): boolean | null {
   if (typeof f.media === 'string' && f.media.trim()) return f.media.trim().toLowerCase() === 'audio';
+  // A channel set is mono audio files by definition; its path is a folder, with no extension to ask.
+  if ((f.manifest as { kind?: unknown } | undefined)?.kind === 'channel_set') return true;
   if (typeof f.path === 'string' && f.path) {
     const name = f.path.split(/[\\/]/).pop() ?? '';
     const dot = name.lastIndexOf('.');
@@ -74,7 +108,8 @@ export function inputWarnings(linked: LinkedFile[], audioTracks: unknown): Input
   for (const f of linked) {
     if (isAudioFile(f) !== true) continue;
     if (typeof f.path !== 'string' || !f.path) { out.push({ id: f.id, reason: `${f.label} is an audio input with no path, so it cannot be checked against the timeline` }); continue; }
-    if (!onTimeline.has(f.path)) out.push({ id: f.id, reason: `${f.label} is an audio input but is not on the timeline as last read from Resolve` });
+    // A multi-file mix counts as on the timeline when any of its files is.
+    if (!filePaths(f.path, f.manifest).some((p) => onTimeline.has(p))) out.push({ id: f.id, reason: `${f.label} is an audio input but is not on the timeline as last read from Resolve` });
   }
   return out;
 }

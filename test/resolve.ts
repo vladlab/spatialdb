@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { ANALYZERS, REQUIRED, REQUIRED_BY_TOOL, TOOL_IDS, TOOL_NAMES, TablesTools, Via, analyzerOf, analyzersOf, defaultRecipe, describe, fieldAccepts, pruneTools, toolsProblem } from '../src/contract/tools.js';
 import { FIELD_FORM_SHAPES, SHAPES, SHAPE_LABELS, TimelineAudio, diffLayouts, layoutFromTimeline, resolveTrackChannels, structuredError, summarise } from '../src/contract/shapes.js';
 import { validateValue } from '../src/contract/values.js';
-import { AUDIO_EXTENSIONS, conflicts, inputWarnings, isAudioFile, timelinePaths } from '../src/contract/resolveLinks.js';
+import { AUDIO_EXTENSIONS, conflicts, filePaths, inputWarnings, isAudioFile, pathIndex, timelinePaths } from '../src/contract/resolveLinks.js';
 
 let pass = 0, fail = 0;
 function check(label: string, ok: boolean, detail = '') {
@@ -170,6 +170,30 @@ check('marks come in the links\' own order', w.map((x) => x.id).join() === 'v2,n
 check('no Audio tracks value (never ingested) → no marks at all, never a false warning', inputWarnings(files, undefined).length === 0 && inputWarnings(files, { tracks: 'x' }).length === 0);
 check('a timeline with no audio tracks → every audio input is off it', inputWarnings(files, { tracks: [] }).map((x) => x.id).join() === 'v2,st,nopath'.split(',').sort().join() ? true : inputWarnings(files, { tracks: [] }).length === 3);
 check('the match is EXACT: a trailing slash, another case, another mount do not match', inputWarnings([{ id: 'a', label: 'a', media: 'audio', path: '/MNT/post/EP101/mix/EP101_Mix_ST.wav' }, { id: 'b', label: 'b', media: 'audio', path: '/Volumes/post/EP101/mix/EP101_Mix_ST.wav' }], deliverable).length === 2);
+
+console.log('\nR7b. A multi-file mix: one record, many files (the owner, Dec 17)');
+// Six mono WAVs dropped together are ONE File record whose path is the FOLDER; Resolve names each clip by its own file.
+const set51 = { kind: 'channel_set', members: ['L', 'R', 'C', 'LFE', 'Ls', 'Rs'].map((c) => ({ path: `EP101_Mix_51_${c}.wav`, channel: c, size: 100 })) };
+const setST = { kind: 'channel_set', members: [{ path: 'EP101_ME_L.wav', channel: 'L' }, { path: 'EP101_ME_R.wav', channel: 'R' }] };
+const monos: TimelineAudio = { tracks: [
+  ...set51.members.map((m, i) => ({ index: i + 1, name: `A${i + 1}`, format: 'mono', clips: [clip(m.path, '00:59:30:00', '01:52:14:08', 75968, `/mnt/post/EP101/mix51/${m.path}`)] })),
+  { index: 7, name: 'A7', format: 'mono', clips: [clip('EP101_ME_L.wav', '00:59:30:00', '01:52:14:08', 75968, '/mnt/post/EP101/me/EP101_ME_L.wav')] },
+  { index: 8, name: 'A8', format: 'mono', clips: [clip('EP101_ME_R.wav', '00:59:30:00', '01:52:14:08', 75968, '/mnt/post/EP101/me/EP101_ME_R.wav')] },
+] };
+check('filePaths: a single file stands for its own path only', JSON.stringify(filePaths('/mnt/a.wav', { kind: 'file', size: 1 })) === '["/mnt/a.wav"]' && JSON.stringify(filePaths('/mnt/a.wav')) === '["/mnt/a.wav"]');
+check('filePaths: a channel set stands for its folder AND each member file', JSON.stringify(filePaths('/mnt/post/EP101/mix51', set51)) === JSON.stringify(['/mnt/post/EP101/mix51', ...set51.members.map((m) => `/mnt/post/EP101/mix51/${m.path}`)]));
+check('…a trailing slash on the folder does not double up', filePaths('/mnt/post/EP101/mix51/', set51)[1] === '/mnt/post/EP101/mix51/EP101_Mix_51_L.wav');
+check('…a bundle\'s members count too (an IMF whose MXF is cut in); a sequence lists none', filePaths('/mnt/imf', { kind: 'bundle', members: [{ path: 'audio.mxf', size: 1 }] })[1] === '/mnt/imf/audio.mxf' && filePaths('/mnt/seq', { kind: 'sequence', pattern: 'a.%04d.exr', first: 1, last: 2, count: 2, gaps: [] }).length === 1);
+check('…no path → nothing; an invalid manifest → just the path', filePaths(undefined, set51).length === 0 && filePaths('/mnt/x', { kind: 'channel_set' }).length === 1);
+const idx = pathIndex([{ id: 'mix51', path: '/mnt/post/EP101/mix51', manifest: set51 }, { id: 'st', path: '/mnt/post/EP101/mix/EP101_Mix_ST.wav' }]);
+check('pathIndex: each of the six mono files leads to the ONE 5.1 record; a plain file to its own', set51.members.every((m) => idx.get(`/mnt/post/EP101/mix51/${m.path}`) === 'mix51') && idx.get('/mnt/post/EP101/mix/EP101_Mix_ST.wav') === 'st');
+check('isAudioFile: a channel set is audio even with no Media column (its path is a folder, no extension)', isAudioFile({ path: '/mnt/post/EP101/mix51', manifest: set51 }) === true && isAudioFile({ path: '/mnt/post/EP101/mix51' }) === null);
+const setFiles = [
+  { id: 'mix51', label: 'EP101_Mix_51', path: '/mnt/post/EP101/mix51', media: 'audio', manifest: set51 },
+  { id: 'me', label: 'EP101_ME', path: '/mnt/post/EP101/me', manifest: setST },
+];
+check('inputWarnings: a 5.1 set and a stereo pair whose files ARE on the timeline are not marked', inputWarnings(setFiles, monos).length === 0, JSON.stringify(inputWarnings(setFiles, monos)));
+check('…the same two against a timeline without them are marked (the stereo pair found audio by its manifest)', inputWarnings(setFiles, deliverable).map((x) => x.id).join() === 'mix51,me', JSON.stringify(inputWarnings(setFiles, deliverable)));
 
 console.log('\nR8. conflicts — what an ingest would overwrite');
 const cf = [{ id: '1', key: 'name', name: 'Name' }, { id: '2', key: 'fps', name: 'FPS' }, { id: '3', key: 'tracks', name: 'Audio tracks' }, { id: '4', key: 'df', name: 'Drop frame' }, { id: '5', key: 'other', name: 'Other' }];
