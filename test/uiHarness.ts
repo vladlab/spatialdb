@@ -43,7 +43,9 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * so the dialog itself is exercised by every test that opens one.
  */
 export function navigator(w: any, until: (p: () => boolean, ms?: number) => Promise<boolean>) {
-  const dialogs = { text: '', checks: {} as Record<string, boolean>, choice: '', seen: [] as string[], bodies: [] as string[], cancelNext: false };
+  const dialogs = { text: '', checks: {} as Record<string, boolean>, choice: '', seen: [] as string[], bodies: [] as string[], cancelNext: false,
+    /** A searchable list's rows as shown on opening, and (when `filter` is set) after typing it. */
+    lists: [] as string[][], filter: '', filtered: [] as string[][] };
   let busy = false;
   const pilot = setInterval(async () => {
     if (busy) return;
@@ -57,12 +59,21 @@ export function navigator(w: any, until: (p: () => boolean, ms?: number) => Prom
       if (dialogs.cancelNext) { dialogs.cancelNext = false; await d.find('.dlg-cancel').trigger('click'); return; }
       if (d.find('.dlg-input').exists()) await d.find('.dlg-input').setValue(dialogs.text);
       if (dialogs.choice && d.find('.dlg-select').exists()) await d.find('.dlg-select').setValue(dialogs.choice);
+      if (d.find('.dlg-list').exists()) dialogs.lists.push(d.findAll('.dlg-opt').map((o: any) => o.text()));
+      if (dialogs.filter && d.find('.dlg-filter').exists()) {
+        await d.find('.dlg-filter').setValue(dialogs.filter);
+        dialogs.filtered.push(d.findAll('.dlg-opt').map((o: any) => o.text()));
+      }
+      if (dialogs.choice && d.find('.dlg-list').exists()) {
+        const opt = d.findAll('.dlg-opt').find((o: any) => o.attributes('data-value') === dialogs.choice);
+        if (opt) await opt.trigger('mousedown');
+      }
       for (const box of d.findAll('.dlg-check')) {
         const key = Object.keys(dialogs.checks).find((k) => box.text().toLowerCase().includes(k));
         if (key) await box.find('input').setValue(dialogs.checks[key]);
       }
       await d.find('.dlg-ok').trigger('click');
-    } finally { dialogs.checks = {}; dialogs.choice = ''; busy = false; }
+    } finally { dialogs.checks = {}; dialogs.choice = ''; dialogs.filter = ''; busy = false; }
   }, 20);
 
   const row = (sel: string) => w.find(`.tree ${sel}`);

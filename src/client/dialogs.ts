@@ -30,8 +30,13 @@ export interface AskOptions {
   okText?: string;
   /** Extra tick boxes under the text field; their values come back in `checks`. */
   checkboxes?: Array<{ key: string; label: string; hint?: string; initial?: boolean }>;
-  /** A choice to make as well as (or instead of) a name. */
-  select?: { label: string; options: Array<{ value: string; label: string }>; initial?: string };
+  /**
+   * A choice to make as well as (or instead of) a name. `searchable`: instead of a
+   * native <select>, a type-to-filter box over a list of fixed height — for long
+   * lists (a Resolve project's timelines). The options are shown in the order given;
+   * typing ranks them as the select picker does (fuzzy.ts `rankChoices`, on labels).
+   */
+  select?: { label: string; options: Array<{ value: string; label: string }>; initial?: string; searchable?: boolean };
   /** No text field at all — just the select and/or checkboxes. */
   noText?: boolean;
   /** A paragraph above the field (line breaks kept), as a confirm has. */

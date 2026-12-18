@@ -5,7 +5,8 @@
  *
  *   1. the desktop shell lists the open project's timelines (`resolve_timelines`);
  *   2. a dialog asks which one — the current timeline preselected. Always shown:
- *      the owner wanted the confirmation, "we can remove it if it's annoying";
+ *      the owner wanted the confirmation, "we can remove it if it's annoying".
+ *      The list is alphabetical (natural: OEV2 before OEV10) and searchable;
  *   3. the shell reads that timeline (`resolve_read`) into contract/tools.ts outputs;
  *   4. the outputs are mapped through the table's recipe: the values
  *      (`mappedData`, as a drop does), the audio layout DERIVED from the tracks
@@ -43,6 +44,12 @@ const recipeOf = (store: Store, tableId: string): Recipe | undefined => {
   if (t?.kind && t.kind !== 'records') return undefined;
   return (t?.tools as Partial<TablesTools> | undefined)?.resolve;
 };
+
+/** A project's timelines as the picker lists them: alphabetical, numbers by value (EP101_OEV2 before EP101_OEV10), case aside. Pure. */
+export function timelineOrder(names: readonly string[]): string[] {
+  const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  return [...names].sort((a, b) => coll.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0));
+}
 
 /** Whether the menu item belongs on this record: the desktop app, and the tool on for its table. */
 export function resolveOffered(store: Store, recordId: string): boolean {
@@ -133,7 +140,7 @@ export async function ingestFromResolve(store: Store, recordId: string, label: s
     title: 'Ingest info from Resolve',
     body: `Onto “${name}”\nfrom project “${project.project}” · Resolve ${project.version}`,
     noText: true,
-    select: { label: 'Timeline', options: project.timelines.map((t) => ({ value: t, label: t === project.current ? `${t} (current)` : t })), initial },
+    select: { label: 'Timeline', options: timelineOrder(project.timelines).map((t) => ({ value: t, label: t === project.current ? `${t} (current)` : t })), initial, searchable: true },
     okText: 'Read',
   });
   if (!pick) return;

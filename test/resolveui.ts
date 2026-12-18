@@ -24,7 +24,7 @@ function check(label: string, ok: boolean, detail = '') {
 const calls: Array<{ cmd: string; args: any }> = [];
 let timelinesError = '';
 let readDelay = 0;
-const project = { version: '20.1.0', project: 'Duke', timelines: ['EP101_OEV2', 'EP101_OEV3', 'EP102_OEV1'], current: 'EP101_OEV3' };
+const project = { version: '20.1.0', project: 'Duke', timelines: ['EP102_OEV1', 'EP101_OEV3', 'ep101_oev10', 'EP101_OEV2'], current: 'EP101_OEV3' };   // Resolve's own order: by creation
 const readOf = (name: string) => ({
   outputs: {
     'resolve.version': '20.1.0', project: 'Duke', timeline_name: name, dimensions: '1920×1080', width: 1920, height: 1080,
@@ -172,6 +172,7 @@ async function main() {
     await menu.find('.resolve-ingest').trigger('click');
     check('the shell is asked for the timelines first', await until(() => calls.some((c) => c.cmd === 'resolve_timelines')));
     check('a picker asks which timeline, naming the record, the project and the Resolve version', await until(() => dialogs.seen.includes('Ingest info from Resolve')) && /Onto “EP101_OEV3”/.test(dialogs.bodies[0]) && /from project “Duke” · Resolve 20\.1\.0/.test(dialogs.bodies[0]), dialogs.bodies[0]);
+    check('the timelines are listed alphabetically, numbers by value and case aside (OEV2 < OEV3 < oev10), the current one marked', JSON.stringify(dialogs.lists[0]) === JSON.stringify(['EP101_OEV2', 'EP101_OEV3 (current)', 'ep101_oev10', 'EP102_OEV1']), JSON.stringify(dialogs.lists));
     check('left as it was, it reads the CURRENT timeline', await until(() => calls.some((c) => c.cmd === 'resolve_read')) && calls.find((c) => c.cmd === 'resolve_read')!.args.timeline === 'EP101_OEV3', JSON.stringify(calls));
     const row3 = await untilDb(`select data from records where id = '${oev3}'`, (r) => r[0]?.data?.audio_tracks !== undefined);
     const d3 = row3[0].data;
@@ -238,6 +239,15 @@ async function main() {
     check('Overwrite: written, in one batch via resolve', (await untilDb(`select data->>'name' n from records where id = '${oev3}'`, (r) => r[0]?.n === 'EP102_OEV1'))[0].n === 'EP102_OEV1' && (await lastVia()) === 'resolve');
     check('re-ingesting removed no link (the tool adds, never removes)', JSON.stringify(await linksOf(oev3)) === JSON.stringify([fileST, fileV2, fileTexted].sort()), JSON.stringify(await linksOf(oev3)));
     dialogs.choice = '';
+
+    calls.length = 0; dialogs.filtered.length = 0;
+    dialogs.filter = '102_';                         // (bare '102' would also fuzzy-match EP101_OEV2 as a subsequence)
+    dialogs.cancelNext = false;
+    menu = await rowMenuFor('EP102_OEV1');           // the record the overwrite above renamed: reading EP102_OEV1 again changes nothing, so no second dialog
+    await menu.find('.resolve-ingest').trigger('click');
+    check('typing in the picker narrows the list, and Read takes the best match', await until(() => calls.some((c) => c.cmd === 'resolve_read')) && JSON.stringify(dialogs.filtered[0]) === JSON.stringify(['EP102_OEV1']) && calls.find((c) => c.cmd === 'resolve_read')!.args.timeline === 'EP102_OEV1', JSON.stringify([dialogs.filtered, calls]));
+    await until(() => !w.find('.dlg').exists(), 3000);
+    await sleep(300);
 
     calls.length = 0;
     dialogs.cancelNext = true;
