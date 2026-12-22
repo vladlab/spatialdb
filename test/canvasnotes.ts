@@ -123,6 +123,19 @@ async function main() {
     trayEditor.commands.focus('end'); trayEditor.commands.insertContent(' — asked');
     check('…and it saves as you type there too', (await untilDb(`select data->'notes' as n from records where id = '${dA}'`, (r) => JSON.stringify(r[0].n ?? '').includes('asked'), 5000)).length === 1);
     check('…and the card shows it', await until(() => /asked/.test(note(dA).text()), 4000));
+
+    console.log('\nN6. What the type is called');
+    await nav.tableSettings(tDel);
+    const typeOf = (id: string) => w.find(`.ts [data-field="${id}"] .ftype`);
+    await until(() => typeOf(fNotes).exists(), 5000);
+    check('Table settings says canvas_note, not its storage type', typeOf(fNotes).text() === 'canvas_note', typeOf(fNotes).text());
+    check('…and an ordinary rich text field still says rich_text', w.findAll('.ts .ftype').some((x: any) => x.text() === 'rich_text'));
+    await w.find('.ts .field-form .name').setValue('cnote');
+    await w.find('.ts .field-form .type').setValue('canvas_note');
+    await w.find('.ts .field-form .name').trigger('keydown', { key: 'Enter' });
+    const made = await untilDb(`select id, type, options from fields where table_id = '${tDel}' and name = 'cnote'`, (r) => r.length === 1, 5000);
+    check('one made with the form is recorded as a canvas note', made[0]?.type === 'rich_text' && made[0]?.options?.canvasNote === true, JSON.stringify(made));
+    check('…and is listed as one', await until(() => typeOf(made[0].id).exists() && typeOf(made[0].id).text() === 'canvas_note', 4000));
   } finally {
     console.log(`\n${pass} passed, ${fail} failed\n`);
     await ui.close();

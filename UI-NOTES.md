@@ -492,7 +492,8 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
   of it — the caret landing, the date input in an 18px row, the title box under the
   compare button, the verdict mark sliding right while its row is typed in.
 
-- **Canvas notes (Nov 14, CANVAS-BRIEF.md D).** "canvas note" in the add-field type list:
+- **Canvas notes (Nov 14, CANVAS-BRIEF.md D).** `canvas_note` in the add-field type list, and
+  (Dec 21) in Table settings and a field's settings, which used to print its storage type, `rich_text`:
   a rich_text field (`canvasNote`) limited to paragraphs, bullet / numbered lists,
   CHECKLISTS, bold / italic / strike and links (the server refuses the rest). On a
   card it is a block even when empty ("Type a note…"). A checkbox ticks with one click

@@ -64,6 +64,9 @@ export const NOTE_NODES: ReadonlySet<string> = new Set(['doc', 'paragraph', 'tex
 export const NOTE_MARKS: ReadonlySet<string> = new Set(['bold', 'italic', 'strike', 'link']);
 export const NOTE_MAX_BYTES = 64 * 1024;
 export const isCanvasNote = (f: { type: string; options?: Record<string, unknown> | null }) => f.type === 'rich_text' && f.options?.canvasNote === true;
+/** What a field's type is CALLED on screen. A canvas note is stored as rich_text, but it is
+    picked as its own type and behaves as one — printing "rich_text" made the two look alike. */
+export const fieldTypeName = (f: { type: string; options?: Record<string, unknown> | null }) => (isCanvasNote(f) ? 'canvas_note' : f.type);
 
 export function richTextError(key: string, value: unknown, options?: Record<string, unknown> | null): string | null {
   if (!isDoc(value)) return `'${key}' must be a rich text document`;

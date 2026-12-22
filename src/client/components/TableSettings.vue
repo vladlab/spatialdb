@@ -83,7 +83,7 @@
                 <span class="grip" title="Drag to reorder — across a section's bar to change section (↑ ↓ also work)" @pointerdown.prevent="startDrag('f', row.f.id, $event)">⋮⋮</span>
                 <span class="star" :class="{ on: primaryId === row.f.id }" :title="primaryId === row.f.id ? 'Primary field — names this table\'s records' : ''">★</span>
                 <span class="fname">{{ row.f.name }}</span>
-                <span class="ftype mono">{{ row.f.type }}</span>
+                <span class="ftype mono">{{ fieldTypeName(row.f) }}</span>
                 <span class="fsum hint">{{ summaryOf(row.f) }}</span>
                 <button class="mv prev" :disabled="!canStep(row.f.id, -1)" tabindex="-1" title="Move up" @click="actions.moveField(row.f.id, -1)">↑</button>
                 <button class="mv next" :disabled="!canStep(row.f.id, 1)" tabindex="-1" title="Move down" @click="actions.moveField(row.f.id, 1)">↓</button>
@@ -149,6 +149,7 @@ import { SYSTEM_FIELD_TYPES } from '../../contract/systemFields';
 import { LABEL_TYPES } from '../../contract/labels';
 import { choicesOf } from '../../contract/values';
 import { shapeOf } from '../../contract/shapes';
+import { fieldTypeName } from '../../contract/richtext';
 import { fieldSectionsOf, flatOrder, moveSection, placeField, sameArrangement, stepField, type Arrangement, type FieldSection } from '../../contract/fieldSections';
 import { notice } from '../desktop';
 

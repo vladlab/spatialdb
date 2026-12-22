@@ -19,7 +19,7 @@
            @change="actions.renameField(field.id, ($event.target as HTMLInputElement).value)"
            @keydown.enter="($event.target as HTMLInputElement).blur()" />
     <span class="meta mono" :title="'The key: the property name values are stored under. It cannot be changed.'">{{ field.key }}</span>
-    <span class="meta">{{ field.type }}<template v-if="field.type === 'link'"> → {{ targetName }}</template></span>
+    <span class="meta">{{ fieldTypeName(field) }}<template v-if="field.type === 'link'"> → {{ targetName }}</template></span>
     <span v-if="field.type === 'backlink'" class="meta lookup" :class="{ broken: backlink.broken }"
           title="A backlink shows links made on other records, pointing here. It stores nothing; edit the link on the record that holds it.">{{ backlink.text }}</span>
     <span v-if="field.type === 'lookup'" class="meta lookup" :class="{ broken: lookup.broken }"
@@ -128,6 +128,7 @@ import { choicesOf, ownChoices, type SchemaActions } from '../schemaActions';
 import { VOCABULARIES, VOCABULARY_IDS } from '../../contract/vocab';
 import { arrowStyleOf } from '../../contract/arrows';
 import { singleOn } from '../links';
+import { fieldTypeName } from '../../contract/richtext';
 
 const props = defineProps<{
   store: Store; actions: SchemaActions; field: FieldRow;
