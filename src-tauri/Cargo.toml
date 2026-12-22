@@ -3,9 +3,6 @@ name = "spatialdb-desktop"
 version = "0.1.0"
 description = "spatialdb desktop client — the web app in a native window, plus the tools that need a real machine"
 edition = "2021"
-# Two binaries: the desktop client (src/main.rs) and the drop helper (src/bin/spatialdb-helper.rs).
-# `cargo run` and `cargo tauri dev/build` mean the client.
-default-run = "spatialdb-desktop"
 # Cargo.lock carries 2024-edition crates: Cargo ≥ 1.85 (the flake's .#desktop shell provides a current stable).
 rust-version = "1.85"
 
@@ -30,19 +27,6 @@ sha2 = "0.10"
 # md5: what a client's checksum request almost always means (the md-5 crate, pure Rust; "md5" is the hash name).
 md-5 = "0.10"
 url = "2"
-# ── the helper only (src/helper.rs, HELPER-BRIEF.md) ──
-# The helper's one way of talking: HTTPS POSTs to the configured server. rustls (no
-# OpenSSL to find at build time — the NixOS constraint again), verifying against
-# the SYSTEM trust store, which is where the Caddy internal CA already is.
-# `rustls-no-provider` + ring below, NOT ureq's own "rustls" feature: that one brings
-# aws-lc, which wants cmake and an assembler at build time. ring needs only the C
-# compiler a Tauri build already has.
-ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "json"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-# An incoming item's id (contract/incoming.ts): chosen here, so a re-sent item replaces itself.
-uuid = { version = "1", features = ["v4"] }
-# The computer's name, for the placeholder's label in the tray.
-gethostname = "1"
 
 [profile.release]
 codegen-units = 1

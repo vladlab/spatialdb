@@ -32,7 +32,6 @@
  *       the app directly can otherwise type the header themselves.
  *    2. `Authorization: Bearer <token>` — the same sessions, for the Tauri client.
  *    3. the session cookie.
- *       A HELPER's token (below) is not one of these and is never looked up here.
  *    4. AUTH_DISABLED=1 — development and the older test suites: everyone is the
  *       first admin, as it always was. The server says so loudly at startup.
  *
@@ -167,8 +166,7 @@ export async function authenticate(pool: pg.Pool, c: Context): Promise<AuthUser 
     }
   }
   const token = tokenOf(c);
-  // A helper's token is not a login (see "helpers" below), whatever table it is in.
-  if (token && !token.startsWith(HELPER_PREFIX)) {
+  if (token) {
     const { rows } = await pool.query(
       `update sessions s
           set last_seen_at = now(),
@@ -185,48 +183,6 @@ export async function authenticate(pool: pg.Pool, c: Context): Promise<AuthUser 
     return rows[0] ?? null;
   }
   return null;
-}
-
-/* ── helpers ───────────────────────────────────────────────────────────── */
-
-/**
- * A HELPER (HELPER-BRIEF.md, sql/026) is the native window files are dropped on. It
- * signs in ONCE with its owner's email and password — the same checks and the same
- * flood control as the login form — and is handed this instead of a session:
- *
- *   - a random 256-bit token, stored only as its SHA-256, in its OWN table. Nothing
- *     in `authenticate()` reads that table, so the token is nobody anywhere a
- *     session is asked for: it cannot read a record, write a mutation or open the
- *     stream. The prefix is refused there outright as well, so the two can never be
- *     confused even by a mistake in a query.
- *   - it is accepted by `authenticateHelper()` alone, which index.ts calls for the
- *     helper's two routes alone: add an item to its owner's tray, move its bar.
- *
- * Why not just a session: the token lives in a file on a workstation, and the
- * server faces the web. A stolen session is the whole account. A stolen helper
- * token can put placeholders in one person's tray, which that person then sees.
- */
-export const HELPER_PREFIX = 'sdh_';
-export interface Helper { id: string; user: AuthUser }
-
-export async function createHelperToken(pool: pg.Pool, userId: string, host: string): Promise<string> {
-  const token = HELPER_PREFIX + randomBytes(32).toString('base64url');
-  await pool.query(`insert into helper_tokens (user_id, token_hash, host) values ($1, $2, $3)`, [userId, sha256(token), host.slice(0, 255)]);
-  return token;
-}
-
-/** Who a helper's request is from — by its Bearer token only (a helper has no cookie), or null. */
-export async function authenticateHelper(pool: pg.Pool, c: Context): Promise<Helper | null> {
-  const token = /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
-  if (!token?.startsWith(HELPER_PREFIX)) return null;
-  const { rows } = await pool.query(
-    `update helper_tokens h
-        set last_seen_at = case when h.last_seen_at < now() - interval '1 minute' then now() else h.last_seen_at end
-       from users u
-      where h.token_hash = $1 and u.id = h.user_id and not u.disabled and u.role <> 'viewer'
-  returning h.id as helper_id, ${USER_COLS}`, [sha256(token)]);
-  const r = rows[0];
-  return r ? { id: r.helper_id, user: { id: r.id, email: r.email, name: r.name, role: r.role } } : null;
 }
 
 /* ── guessing ──────────────────────────────────────────────────────────── */

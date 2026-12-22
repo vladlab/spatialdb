@@ -31,13 +31,13 @@ function check(label: string, ok: boolean, detail = '') {
 }
 
 const PORT = Number(process.env.TEST_PORT ?? 8833);
-const OPEN = new Set(['/api/auth/login', '/api/auth/helper', '/api/auth/me', '/api/auth/logout', '/api/health']);
+const OPEN = new Set(['/api/auth/login', '/api/auth/me', '/api/auth/logout', '/api/health']);
 const ENCODINGS = ['%0a', '%0d', '%0A%0D', '%E2%80%A8', '%E2%80%A9', '%00', '%2f', '%5c', '\\', '%252f', '%09', ';x', '%3f', '%23'];
 const PREFIXES = ['//api/', '/API/', '/./api/', '/x/../api/', '\\api\\', '/api\\', '/api//', '/%61pi/', '/ap%69/'];
 const UUID = '00000000-0000-4000-8000-000000000000';
 
 /** One request over a raw socket — the path goes out exactly as written. */
-function raw(method: string, path: string, headers = ''): Promise<{ status: number; type: string; body: string }> {
+function raw(method: string, path: string): Promise<{ status: number; type: string; body: string }> {
   return new Promise((resolve) => {
     const s = net.connect(PORT, '127.0.0.1');
     let buf = '';
@@ -55,7 +55,7 @@ function raw(method: string, path: string, headers = ''): Promise<{ status: numb
     s.on('close', done);
     s.on('error', () => { /* closed underneath us: judge what arrived */ });
     s.setTimeout(3000, () => s.destroy());
-    s.write(`${method} ${path} HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\nConnection: close\r\n${headers}Content-Length: 0\r\n\r\n`);
+    s.write(`${method} ${path} HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   });
 }
 
@@ -80,7 +80,7 @@ async function main() {
   }
 
   const pool = new pg.Pool({ connectionString: process.env.DB_URL });
-  await pool.query(`truncate tables, canvases, mutations, sections, sessions, helper_tokens, incoming cascade`);
+  await pool.query(`truncate tables, canvases, mutations, sections, sessions cascade`);
   await pool.query(`delete from users`);
   await pool.query(`insert into users (email, name, role, password_hash) values ('admin@test.local','admin','admin',$1)`, [await hashPassword('admin-password-1')]);
   const server = await bootServer(PORT, { AUTH_DISABLED: '0' });
@@ -99,30 +99,6 @@ async function main() {
     check('…and none of them crashed a handler (no 5xx)', ![...statuses.keys()].some((s) => s >= 500),
       [...statuses].map(([s, n]) => `${s}×${n}`).join(' '));
     console.log(`        statuses: ${[...statuses].sort((a, b) => a[0] - b[0]).map(([s, n]) => `${s}×${n}`).join(' ')}`);
-    // G2 (HELPER-BRIEF.md): a HELPER's token opens its own two routes and is nobody
-    // everywhere else — the same spellings again, this time carrying a real one.
-    const signed = await fetch(`http://127.0.0.1:${PORT}/api/auth/helper`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@test.local', password: 'admin-password-1', host: 'guard' }) }).then((r) => r.json()) as { token?: string };
-    console.log(`\nG2. the same ${variants.size} spellings, carrying a helper's token`);
-    check('(control) a helper signed in', !!signed.token?.startsWith('sdh_'));
-    const auth = `Authorization: Bearer ${signed.token}\r\n`;
-    const helperLeaks: string[] = [];
-    const helperStatuses = new Map<number, number>();
-    for (const v of variants) {
-      const [method, ...rest] = v.split(' ');
-      const r = await raw(method, rest.join(' '), auth);
-      helperStatuses.set(r.status, (helperStatuses.get(r.status) ?? 0) + 1);
-      const data = r.type === 'application/json' || r.type === 'text/event-stream';
-      if (r.status >= 200 && r.status < 300 && data) helperLeaks.push(`${v} → ${r.status} ${r.type} ${r.body.slice(0, 80)}`);
-    }
-    check('a helper token gets data out of NO route, under any spelling', helperLeaks.length === 0, `${helperLeaks.length} leaks:\n    ${helperLeaks.slice(0, 15).join('\n    ')}`);
-    check('…and crashed nothing', ![...helperStatuses.keys()].some((x) => x >= 500), [...helperStatuses].map(([x, n]) => `${x}×${n}`).join(' '));
-    console.log(`        statuses: ${[...helperStatuses].sort((a, b) => a[0] - b[0]).map(([x, n]) => `${x}×${n}`).join(' ')}`);
-    const own = await raw('POST', '/api/helper/incoming', auth);
-    check('(control) its own route knows it: an empty body is a 400 there, not a 401', own.status === 400, String(own.status));
-    const session = await raw('GET', '/api/schema', auth);
-    check('(control) a session route does not: 401', session.status === 401, String(session.status));
-
     const plain = await raw('GET', '/api/schema');
     check('(control) the plain path is a 401', plain.status === 401, String(plain.status));
     const health = await raw('GET', '/api/health');

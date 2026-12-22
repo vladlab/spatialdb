@@ -36,7 +36,6 @@
 
 import { z } from 'zod';
 import { Mutation } from './mutations.js';
-import { IncomingEvent } from './incoming.js';
 
 const uuid = z.guid();
 
@@ -117,12 +116,7 @@ const ResyncEvent = z.object({
   since: z.number().int().nonnegative(),
 });
 
-/**
- * `incoming` (contract/incoming.ts) is the one event that is NOT a log row: it has
- * no `seq`, is never replayed, and goes only to the streams of the person whose
- * Incoming tray changed.
- */
-export const StreamEvent = z.discriminatedUnion('kind', [MutationEvent, ResyncEvent, IncomingEvent]);
+export const StreamEvent = z.discriminatedUnion('kind', [MutationEvent, ResyncEvent]);
 
 export type StreamEvent = z.infer<typeof StreamEvent>;
 export type MutationEvent = z.infer<typeof MutationEvent>;

@@ -21,13 +21,10 @@ import { StreamEvent, toMutationEvent } from '../contract/events.js';
 import { applyBatch, compareTargetOfBacklink, MutationError, type Actor } from './apply.js';
 import type { Context } from 'hono';
 import {
-  AUTH_DISABLED, accountBlockedFor, addressAttempt, authenticate, authenticateHelper, clientAddr, createHelperToken,
-  createSession, crossOrigin, destroySession, hashPassword, LoginBusy, loginBlockedFor, noteAccountFailure, noteAccountSuccess,
-  noteLoginFailure, noteLoginSuccess, passwordProblem, verifyPassword, type AuthUser, type Helper,
+  AUTH_DISABLED, accountBlockedFor, addressAttempt, authenticate, clientAddr, createSession, crossOrigin,
+  destroySession, hashPassword, LoginBusy, loginBlockedFor, noteAccountFailure, noteAccountSuccess,
+  noteLoginFailure, noteLoginSuccess, passwordProblem, verifyPassword, type AuthUser,
 } from './auth.js';
-import {
-  INCOMING_DAYS, INCOMING_MAX_ITEMS, IncomingItem, IncomingProgressUpdate, IncomingRow, type HelperRow, type IncomingEvent,
-} from '../contract/incoming.js';
 import { migrationGate } from './migrations.js';
 import { failureOf } from './failures.js';
 import { parseScope } from '../contract/scope.js';
@@ -83,28 +80,14 @@ app.use('/api/*', async (c, next) => {
  *  you are, and the health check. That includes the event stream and uploaded
  *  files — an asset URL used to be readable by anyone who had it.
  * ──────────────────────────────────────────────────────────────────────────*/
-type Vars = { Variables: { user: AuthUser; helper?: Helper } };
-const OPEN = new Set(['/api/auth/login', '/api/auth/helper', '/api/auth/me', '/api/auth/logout', '/api/health']);
-/**
- * The two routes a HELPER may call (auth.ts "helpers", HELPER-BRIEF.md) — and the
- * only two a helper's token opens. They are the reverse of every other route: a
- * helper token is required, and a signed-in session is NOT enough, so that an item
- * in a tray always came from a helper its owner signed in.
- */
-const HELPER_ONLY = new Set(['/api/helper/incoming', '/api/helper/progress']);
+type Vars = { Variables: { user: AuthUser } };
+const OPEN = new Set(['/api/auth/login', '/api/auth/me', '/api/auth/logout', '/api/health']);
 
 app.use('/api/*', async (c, next) => {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && crossOrigin(c)) {
     return c.json({ error: 'cross-origin request refused' }, 403);
   }
   if (OPEN.has(c.req.path)) return next();
-  if (HELPER_ONLY.has(c.req.path)) {
-    const helper = await authenticateHelper(pool, c);
-    if (!helper) return c.json({ error: 'this helper is not signed in — sign in again from the helper window' }, 401);
-    (c as unknown as Context<Vars>).set('user', helper.user);
-    (c as unknown as Context<Vars>).set('helper', helper);
-    return next();
-  }
   const user = await authenticate(pool, c);
   if (!user && AUTH_DISABLED) {
     // Sign-in is off and there is still nobody to be: the database has no users at
@@ -148,18 +131,12 @@ const AUTH_BODY_MAX = 64 * KB;
 const MUTATE_BODY_MAX = Math.max(1, Number(process.env.MUTATE_MAX_MB) || 64) * MB;
 /** Anything else that reads a body: the QC diff, the compare endpoint. */
 const OTHER_BODY_MAX = 1 * MB;
-/**
- * One item from a helper (contract/incoming.ts). Mostly small; an image sequence
- * lists every frame's path and a bundle carries its manifest, so not 1 MB.
- */
-const INCOMING_BODY_MAX = 8 * MB;
 
 const tooLarge = (limit: number) => (c: Context) =>
   c.json({ error: `that request is larger than the ${limit >= MB ? `${limit / MB} MB` : `${limit / KB} KB`} limit` }, 413);
 const limitAuth = bodyLimit({ maxSize: AUTH_BODY_MAX, onError: tooLarge(AUTH_BODY_MAX) });
 const limitMutate = bodyLimit({ maxSize: MUTATE_BODY_MAX, onError: tooLarge(MUTATE_BODY_MAX) });
 const limitOther = bodyLimit({ maxSize: OTHER_BODY_MAX, onError: tooLarge(OTHER_BODY_MAX) });
-const limitIncoming = bodyLimit({ maxSize: INCOMING_BODY_MAX, onError: tooLarge(INCOMING_BODY_MAX) });
 
 app.use('/api/*', async (c, next) => {
   const p = c.req.path;
@@ -169,7 +146,6 @@ app.use('/api/*', async (c, next) => {
   if (p === '/api/assets') return next();
   if (p.startsWith('/api/auth/') || p === '/api/users' || p.startsWith('/api/users/')) return limitAuth(c, next);
   if (p === '/api/mutate' || p === '/api/capture-preview') return limitMutate(c, next);
-  if (p === '/api/helper/incoming') return limitIncoming(c, next);
   return limitOther(c, next);
 });
 
@@ -452,18 +428,6 @@ app.get('/api/canvases', async (c) => {
 
 type Subscriber = (event: StreamEvent) => void;
 const subscribers = new Set<Subscriber>();
-/**
- * The same subscribers, by the user whose stream each one is — for the one kind of
- * event that is NOT everybody's: a person's Incoming tray (contract/incoming.ts).
- * A mutation is broadcast; a tray event goes through `sendToUser` and nowhere else.
- */
-const subscribersOf = new Map<string, Set<Subscriber>>();
-function sendToUser(userId: string, event: IncomingEvent) {
-  const checked = StreamEvent.parse(event);
-  for (const send of subscribersOf.get(userId) ?? []) {
-    try { send(checked); } catch { /* a dead connection cleans itself up */ }
-  }
-}
 
 /**
  * Every event leaving this process goes through here, and every one is parsed
@@ -489,7 +453,6 @@ app.get('/api/stream', async (c) => {
   // believed it was current. Treat anything unparseable as "from the start".
   const raw = Number(c.req.query('since'));
   const since = Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
-  const me = userOf(c).id;
 
   return c.newResponse(
     new ReadableStream({
@@ -536,9 +499,6 @@ app.get('/api/stream', async (c) => {
           write(event);
         };
         subscribers.add(send);
-        let mine = subscribersOf.get(me);
-        if (!mine) subscribersOf.set(me, mine = new Set());
-        mine.add(send);
 
         const keepalive = setInterval(() => {
           try { controller.enqueue(enc.encode(': ping\n\n')); } catch { /* closed */ }
@@ -547,8 +507,6 @@ app.get('/api/stream', async (c) => {
         c.req.raw.signal.addEventListener('abort', () => {
           clearInterval(keepalive);
           subscribers.delete(send);
-          mine.delete(send);
-          if (!mine.size && subscribersOf.get(me) === mine) subscribersOf.delete(me);
           try { controller.close(); } catch { /* already closed */ }
         });
 
@@ -646,12 +604,8 @@ const tooMany = (c: Context, seconds: number, error: string) => {
   return c.json({ error }, 429);
 };
 
-/**
- * The ONE place an email and a password are checked — for the login form and for a
- * helper signing in (`/api/auth/helper`). Either the user, or the refusal to send.
- */
-type Credentials = { email?: unknown; password?: unknown };
-async function checkCredentials(c: Context, body: Credentials): Promise<{ user: AuthUser } | { refused: Response }> {
+app.post('/api/auth/login', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { email?: unknown; password?: unknown };
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   const addr = clientAddr(c);
@@ -660,11 +614,11 @@ async function checkCredentials(c: Context, body: Credentials): Promise<{ user: 
   // "guessing"): this address's budget, this address+email's back-off, this
   // account's pause.
   const fromHere = addressAttempt(addr);
-  if (fromHere) return { refused: tooMany(c, fromHere, `too many sign-in attempts from here — try again in ${fromHere}s`) };
+  if (fromHere) return tooMany(c, fromHere, `too many sign-in attempts from here — try again in ${fromHere}s`);
   const wait = loginBlockedFor(key);
-  if (wait) return { refused: tooMany(c, wait, `too many attempts — try again in ${wait}s`) };
+  if (wait) return tooMany(c, wait, `too many attempts — try again in ${wait}s`);
   const paused = accountBlockedFor(email);
-  if (paused) return { refused: tooMany(c, paused, `too many failed sign-ins for this account — try again in ${paused}s`) };
+  if (paused) return tooMany(c, paused, `too many failed sign-ins for this account — try again in ${paused}s`);
 
   const { rows } = await pool.query(
     `select id, email, name, role, password_hash from users where lower(email) = $1 and not disabled`, [email]);
@@ -672,40 +626,18 @@ async function checkCredentials(c: Context, body: Credentials): Promise<{ user: 
   let ok: boolean;
   // verifyPassword runs the full computation even when `u` is undefined.
   try { ok = await verifyPassword(password, u?.password_hash ?? null); }
-  catch (e) { if (e instanceof LoginBusy) return { refused: tooMany(c, 2, e.message) }; throw e; }
+  catch (e) { if (e instanceof LoginBusy) return tooMany(c, 2, e.message); throw e; }
   if (!ok || !u) {
     noteLoginFailure(key);
     noteAccountFailure(email);
-    return { refused: c.json({ error: 'wrong email or password' }, 401) };       // never says WHICH
+    return c.json({ error: 'wrong email or password' }, 401);       // never says WHICH
   }
   noteLoginSuccess(key);
   noteAccountSuccess(email);
-  return { user: { id: u.id, email: u.email, name: u.name, role: u.role } };
-}
-
-app.post('/api/auth/login', async (c) => {
-  const body = await c.req.json().catch(() => ({})) as Credentials;
-  const r = await checkCredentials(c, body);
-  if ('refused' in r) return r.refused;
-  const token = await createSession(pool, c, r.user.id);
+  const token = await createSession(pool, c, u.id);
   // The token is also returned, for clients that cannot hold a cookie (Tauri): they
   // send it back as `Authorization: Bearer`. Browsers ignore it; theirs is HttpOnly.
-  return c.json({ user: r.user, token });
-});
-
-/**
- * A HELPER signs in (HELPER-BRIEF.md): the same email, password and flood control
- * as the form above, and a different answer — NOT a session and no cookie, but a
- * helper token (auth.ts "helpers") that can add to this person's Incoming tray and
- * do nothing else. A viewer cannot create records, so a viewer has no tray to fill.
- */
-app.post('/api/auth/helper', async (c) => {
-  const body = await c.req.json().catch(() => ({})) as Credentials & { host?: unknown };
-  const r = await checkCredentials(c, body);
-  if ('refused' in r) return r.refused;
-  if (r.user.role === 'viewer') return c.json({ error: 'a viewer cannot add files — ask an admin for the editor role' }, 403);
-  const token = await createHelperToken(pool, r.user.id, typeof body.host === 'string' ? body.host : '');
-  return c.json({ user: { name: r.user.name, email: r.user.email }, token });
+  return c.json({ user: { id: u.id, email: u.email, name: u.name, role: u.role }, token });
 });
 
 app.post('/api/auth/logout', async (c) => { await destroySession(pool, c); return c.json({ ok: true }); });
@@ -798,114 +730,6 @@ app.patch('/api/users/:id', async (c) => {
 // `version` is how a client (the desktop app especially) can tell which build it is
 // talking to. Open, like the rest of /api/health: it says nothing about the data.
 const VERSION = appVersion();
-/* ────────────────────────────────────────────────────────────────────────────
- *  Helpers and the Incoming tray — contract/incoming.ts, HELPER-BRIEF.md
- *
- *  A helper PUSHES what it read; a person's browsers show it and, when it is
- *  dropped somewhere, delete it. Nothing here is a mutation: no log row, no undo,
- *  nothing replayed. And nothing here answers a helper with work: the helper's two
- *  routes return `{ ok: true }` or an error sentence, and that is all it reads.
- * ──────────────────────────────────────────────────────────────────────────*/
-
-const helperOf = (c: Context): Helper | undefined => (c as unknown as Context<Vars>).get('helper');
-const notAHelper = (c: Context) => c.json({ error: 'this helper is not signed in — sign in again from the helper window' }, 401);
-const incomingRow = (r: { payload: unknown; created_at: Date }): IncomingRow =>
-  IncomingRow.parse({ ...(r.payload as object), createdAt: r.created_at.toISOString() });
-
-/** Add an item to the helper's owner's tray, or replace the one with the same id. */
-app.post('/api/helper/incoming', async (c) => {
-  const helper = helperOf(c);
-  if (!helper) return notAHelper(c);   // only reachable past the guard with a helper token; said again here
-  const parsed = IncomingItem.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: 'not an incoming item', issues: parsed.error.issues.slice(0, 5) }, 400);
-  const item = parsed.data;
-  // An id is its owner's for good: a helper cannot replace, or learn about, an
-  // item in somebody else's tray by naming its id.
-  const { rows: held } = await pool.query(`select user_id from incoming where id = $1`, [item.id]);
-  if (held[0] && held[0].user_id !== helper.user.id) return c.json({ error: 'that item id is already in use' }, 409);
-  if (!held[0]) {
-    const { rows: n } = await pool.query(`select count(*)::int as n from incoming where user_id = $1`, [helper.user.id]);
-    if (n[0].n >= INCOMING_MAX_ITEMS) {
-      return c.json({ error: `the Incoming tray is full (${INCOMING_MAX_ITEMS} items) — place or dismiss some in spatialdb first` }, 409);
-    }
-  }
-  const { rows } = await pool.query(
-    `insert into incoming (id, user_id, payload) values ($1, $2, $3)
-     on conflict (id) do update set payload = excluded.payload where incoming.user_id = excluded.user_id
-     returning payload, created_at`, [item.id, helper.user.id, JSON.stringify(item)]);
-  if (rows[0]) sendToUser(helper.user.id, { kind: 'incoming', op: 'put', item: incomingRow(rows[0]) });
-  return c.json({ ok: true });
-});
-
-/** Move one item's progress bar. An item that is gone (placed or dismissed meanwhile) is not an error. */
-app.post('/api/helper/progress', async (c) => {
-  const helper = helperOf(c);
-  if (!helper) return notAHelper(c);
-  const parsed = IncomingProgressUpdate.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: 'not a progress update' }, 400);
-  const { id, progress } = parsed.data;
-  const { rowCount } = await pool.query(
-    `update incoming set payload = jsonb_set(payload, '{progress}', $3::jsonb) where id = $1 and user_id = $2`,
-    [id, helper.user.id, JSON.stringify(progress)]);
-  if (rowCount) sendToUser(helper.user.id, { kind: 'incoming', op: 'progress', id, progress });
-  return c.json({ ok: true });
-});
-
-/** My tray, oldest first — the order things were dropped on the helper. */
-app.get('/api/incoming', async (c) => {
-  const { rows } = await pool.query(`select payload, created_at from incoming where user_id = $1 order by created_at, id`, [userOf(c).id]);
-  return c.json({ items: rows.map(incomingRow) });
-});
-
-/** Empty my tray (the "dismiss all" of the tray; the page asks first). */
-app.delete('/api/incoming', async (c) => {
-  const { rows } = await pool.query(`delete from incoming where user_id = $1 returning id`, [userOf(c).id]);
-  if (rows.length) sendToUser(userOf(c).id, { kind: 'incoming', op: 'remove', ids: rows.map((r) => r.id) });
-  return c.json({ ok: true, removed: rows.length });
-});
-
-/** One item leaves my tray: it was dropped somewhere, or dismissed. Somebody else's item is simply not found. */
-app.delete('/api/incoming/:id', async (c) => {
-  const id = c.req.param('id');
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: 'no such item' }, 404);
-  const { rowCount } = await pool.query(`delete from incoming where id = $1 and user_id = $2`, [id, userOf(c).id]);
-  if (!rowCount) return c.json({ error: 'no such item' }, 404);
-  sendToUser(userOf(c).id, { kind: 'incoming', op: 'remove', ids: [id] });
-  return c.json({ ok: true });
-});
-
-/** The helpers I have signed in, for Settings: where, since when, last heard from. Never a token. */
-app.get('/api/helpers', async (c) => {
-  const { rows } = await pool.query(
-    `select id, host, created_at, last_seen_at from helper_tokens where user_id = $1 order by created_at`, [userOf(c).id]);
-  const helpers: HelperRow[] = rows.map((r) => ({ id: r.id, host: r.host, createdAt: r.created_at.toISOString(), lastSeenAt: r.last_seen_at.toISOString() }));
-  return c.json({ helpers });
-});
-
-/** Revoke one of my helpers: its token stops working at once. What it already sent stays in the tray. */
-app.delete('/api/helpers/:id', async (c) => {
-  const id = c.req.param('id');
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: 'no such helper' }, 404);
-  const { rowCount } = await pool.query(`delete from helper_tokens where id = $1 and user_id = $2`, [id, userOf(c).id]);
-  return rowCount ? c.json({ ok: true }) : c.json({ error: 'no such helper' }, 404);
-});
-
-/**
- * Items nobody placed or dismissed for INCOMING_DAYS are cleared: at startup, then
- * hourly. Their owners' open trays are told, like any other removal.
- */
-async function expireIncoming() {
-  try {
-    const { rows } = await pool.query(
-      `delete from incoming where created_at < now() - make_interval(days => $1) returning id, user_id`, [INCOMING_DAYS]);
-    const byUser = new Map<string, string[]>();
-    for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r.id]);
-    for (const [user, ids] of byUser) sendToUser(user, { kind: 'incoming', op: 'remove', ids });
-  } catch { /* the database is behind the code, or away: the next hour tries again */ }
-}
-void expireIncoming();
-setInterval(expireIncoming, 3600_000).unref();
-
 app.get('/api/health', (c) => c.json({ ok: true, version: VERSION }));
 
 // LAST, after every /api route: the built frontend, if there is one (production).

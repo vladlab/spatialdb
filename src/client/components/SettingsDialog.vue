@@ -53,29 +53,6 @@
         </label>
       </section>
 
-      <!-- HELPERS (HELPER-BRIEF.md): the small native windows files are dropped on. Each one
-           signed in here holds a token that can add to MY Incoming tray and do nothing else. -->
-      <section v-if="me && me.role !== 'viewer'" class="helpers">
-        <h3>Helpers</h3>
-        <p class="note">
-          A helper is the small <i>spatialdb helper</i> window on a workstation: files dropped on it are read on that computer and appear
-          in your Incoming tray here, in any browser. A helper can only add to your tray — it cannot read or change anything.
-          Revoke one and it stops at once; what it already sent stays.
-        </p>
-        <table v-if="helpers.length" class="hist">
-          <tbody>
-            <tr v-for="h in helpers" :key="h.id">
-              <td class="what">{{ h.host || 'unnamed computer' }}</td>
-              <td class="muted when">signed in {{ when(h.createdAt) }}</td>
-              <td class="muted when">last heard from {{ when(h.lastSeenAt) }}</td>
-              <td class="do"><button class="plain danger" @click="revokeHelper(h)">revoke</button></td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">No helper is signed in as you.</p>
-        <p v-if="helpersNote" class="note warn">{{ helpersNote }}</p>
-      </section>
-
       <section v-if="me?.role === 'admin'" class="users">
         <h3>Users</h3>
         <p class="note">
@@ -143,8 +120,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-import { askFull, confirmDialog } from '../dialogs';
-import type { HelperRow } from '../../contract/incoming';
+import { askFull } from '../dialogs';
 import { cardAnimations, scopedFirst, theme, THEMES, THEME_LABELS } from '../prefs';
 import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP, uiScale } from '../uiScale';
 import type { Store } from '../store';
@@ -193,24 +169,6 @@ async function addUser() {
   if (r.ok) { Object.assign(nu, { name: '', email: '', role: 'editor', password: '' }); await loadUsers(); }
 }
 onMounted(loadUsers);
-
-/* ── helpers (contract/incoming.ts) ── */
-const helpers = ref<HelperRow[]>([]);
-const helpersNote = ref('');
-async function loadHelpers() {
-  if (!me.value || me.value.role === 'viewer') return;
-  const r = await props.store.call<{ helpers: HelperRow[] }>('GET', '/api/helpers');
-  if (r.ok) helpers.value = r.data.helpers; else helpersNote.value = r.error;
-}
-async function revokeHelper(h: HelperRow) {
-  const ok = await confirmDialog({ title: `Revoke the helper on ${h.host || 'this computer'}?`, okText: 'Revoke', danger: true,
-    body: 'Its token stops working at once: files dropped on it will not arrive until someone signs in there again. What it already sent stays in your tray.' });
-  if (!ok) return;
-  const r = await props.store.call('DELETE', `/api/helpers/${h.id}`);
-  helpersNote.value = r.ok ? '' : r.error;
-  await loadHelpers();
-}
-onMounted(loadHelpers);
 
 const LABEL: Record<string, string> = {
   'record.delete': 'Record deleted', 'table.delete': 'Table deleted', 'field.delete': 'Field deleted',

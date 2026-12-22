@@ -1,5 +1,5 @@
 -- ============================================================================
---  026 — helpers and the Incoming tray
+--  026 — helpers and the Incoming tray   (REMOVED again by 027, Dec 22 2026)
 -- ============================================================================
 --
 --  HELPER-BRIEF.md (Dec 21, 2026). A HELPER is a small native window on someone's

@@ -187,57 +187,28 @@ workstation at the server without anyone typing it.
 The window then loads `https://spatialdb.example.com/` — the same login, the same
 session cookie, the same app. Nothing is different until you drag a file in.
 
-## The drop helper (Dec 21)
+## Tried and removed: the drop helper (Dec 21–22 2026)
 
-`src-tauri/src/helper.rs`, `src-tauri/setup/helper.html`, HELPER-BRIEF.md, API.md
-"Helpers and the Incoming tray". A SECOND binary from the same crate,
-`spatialdb-helper`: a small window files are dropped on. It is for using spatialdb
-in an ordinary browser (Firefox is much faster than this client's WebKit window on
-NVIDIA/Xorg): the browser cannot learn a dropped file's path, the helper can.
+The idea: use spatialdb in an ordinary browser (Firefox is much faster than this
+client's WebKit window on NVIDIA/Xorg), with a second small native binary, the
+"helper", as the drop target. Files dropped on it were classified and probed there
+and PUSHED to the server, where they waited in an "Incoming" tray at the right of
+the web app to be dragged onto a table, a canvas or a record. For safety the helper
+took no requests at all: no port, a tray-only token, read-only.
 
-```bash
-npm run helper:dev                      # cargo run --bin spatialdb-helper
-SPATIALDB_URL=https://spatialdb.example.com npm run helper:dev
-npm run desktop:install                 # installs it beside the client, menu entry "spatialdb helper"
-```
+It was built in three rounds and worked (`676cba2` contract and server, `c809db8`
+the helper, `6c0d36b` the tray; the plan is HELPER-BRIEF.md in the Project). The
+owner removed it after an afternoon of use:
 
-What it does with a drop: classifies everything at once and sends each item to the
-server with its bar running; then runs ffprobe file by file and sends each item
-again, whole. The items wait in your Incoming tray in the web app. It runs ffprobe
-on picture, sound and a sequence's first frame; a PDF or an IMF goes as it is.
+- every drop became two steps (onto the helper, then out of the tray);
+- with no request channel, the web app cannot ask a workstation to open a file's
+  folder (`⤴ show`), run an md5 or read a Resolve timeline from a record. Each
+  would have had to start in the helper window instead. Giving the page a way to
+  ask is the attack surface the design existed to avoid.
 
-What it will never do, by construction (the header of `helper.rs` has the list):
-take a request from the server (it opens no port and reads a reply for its status
-and an error sentence only), write or delete a file, run anything but ffprobe, or
-read a path that was not dropped on its own window. Its token can add to your tray
-and nothing else, is kept in `helper` in the app's config directory readable by you
-alone (0600), is tied to the server that issued it, and never follows a redirect.
-
-- **First run**: the server address (shared with the client: `SPATIALDB_URL`, then
-  the config file, then the baked default), your email and password. The password
-  goes once to `POST /api/auth/helper` and is not kept. Revoke a helper in the web
-  app: Settings › Helpers.
-- **TLS**: rustls, verifying against the SYSTEM trust store, so Caddy's internal CA
-  is trusted exactly when the machine trusts it (`security.pki.certificateFiles` on
-  NixOS, `update-ca-trust` on Rocky). There is no switch to skip verification.
-  The crypto is `ring`, not rustls's default `aws-lc`: aws-lc needs cmake and an
-  assembler at build time; ring needs only the C compiler a Tauri build already
-  has. rustls marks ring's provider deprecated for having no post-quantum key
-  exchange. A known trade, taken for the build.
-- **In the web app** (Dec 22, `client/incoming.ts`, `IncomingTray.vue`): what a
-  helper sent waits in the INCOMING TRAY, a column at the far right of the window
-  that is there only while something is waiting. Drag a placeholder onto a table, a
-  canvas or a record: the same rules as a file dropped there in this client
-  (`tools/fileDrop.ts`: `runIncomingDrop` beside `runFileDrop`, one `runUnits`), with
-  the table's recipe applied to what the helper read. Works in any browser, and in
-  this client too.
-- **No hashes, no waveform, no Resolve yet** (HELPER-BRIEF H4, H5).
-- **Tested** (Dec 21, in a Linux VM on Xvfb, WebKitGTK 2.52): the window, signing in
-  through the form, the token file's mode, a real XDND drag of a file, a PDF and a
-  folder of frames onto the window, and what arrived in the tray. NOT tested: Sway
-  (Wayland), macOS, a real file manager, HTTPS against the Caddy CA.
-- By hand against a running server:
-  `SPATIALDB_TEST_SERVER=… SPATIALDB_TEST_EMAIL=… SPATIALDB_TEST_PASSWORD=… cargo test --lib helper::tests::a_drop_reaches_the_tray -- --ignored --nocapture`
+So: this client, WebKit and all, stays the way files get in. `sql/027` drops the two
+tables `sql/026` made. If the idea comes back, the three commits above are the
+working version; start from the friction, not from the code.
 
 ## Building for distribution
 

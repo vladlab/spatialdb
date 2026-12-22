@@ -171,11 +171,7 @@ These were agreed with the owner. Treat them as constraints, not suggestions.
 4. ~~Paths across machines~~ — plain absolute paths; the finishing systems share a
    mount convention. No storage-root mapping.
 5. ~~Where probing runs~~ — the host's own ffprobe/ffmpeg (and Resolve + Python for
-   the timeline reader); a clear error if missing. No server agents: the server
-   never asks a workstation to do anything. (Amended Dec 21, 2026: "no sidecars" is
-   gone. The drop HELPER is one — a second small binary that reads dropped files and
-   PUSHES what it found to its owner's Incoming tray; HELPER-BRIEF.md, DESKTOP.md
-   "The drop helper". It takes no requests, which is what this line was protecting.)
+   the timeline reader); a clear error if missing. No sidecars, no server agents.
 6. **The Resolve reader's runtime** — still open; file drop first.
 7. **Distribution** — NixOS (flake package), AppImage for Fedora/Rocky, macOS; Windows
    maybe later. Under A the app rarely needs rebuilding.
