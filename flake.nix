@@ -51,7 +51,7 @@
             # (The app itself defaults WEBKIT_DISABLE_DMABUF_RENDERER=1 on Linux — src-tauri/src/main.rs —
             #  so nothing is needed here; export it as 0 to opt back in on a GPU where DMA-BUF works.)
             echo ""
-            echo "  spatialdb DESKTOP shell   (npm run desktop:dev | desktop:build | desktop:check)"
+            echo "  spatialdb DESKTOP shell   (npm run desktop:dev | helper:dev | desktop:build | desktop:check)"
             echo "  SPATIALDB_URL=https://… overrides the configured server for this run."
             echo ""
           '';

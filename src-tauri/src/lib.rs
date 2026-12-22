@@ -28,6 +28,7 @@
 //! What the web app sees: `window.__TAURI__` (withGlobalTauri), so the app's bundle
 //! carries no Tauri code and the browser version is byte-identical.
 
+pub mod helper;
 mod tools;
 
 use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
@@ -374,9 +375,12 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context())
         .expect("error while running spatialdb desktop");
 }
+
+/// The bundled pages and the config, embedded ONCE for both binaries (the client above, the helper in helper.rs).
+pub(crate) fn context() -> tauri::Context { tauri::generate_context!() }
 
 #[cfg(test)]
 mod allowlist {

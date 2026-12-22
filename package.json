@@ -31,6 +31,7 @@
     "test:tools": "./scripts/db.sh testdb >/dev/null && DB_URL=\"$(./scripts/db.sh testurl)\" tsx test/tools.ts",
     "test:filedrop": "./scripts/db.sh testdb >/dev/null && DB_URL=\"$(./scripts/db.sh testurl)\" tsx test/filedrop.ts && tsx test/route.ts",
     "desktop:dev": "cd src-tauri && cargo run",
+    "helper:dev": "cd src-tauri && cargo run --bin spatialdb-helper",
     "desktop:build": "cd src-tauri && cargo tauri build",
     "desktop:install": "./scripts/desktop-install.sh",
     "desktop:check": "cd src-tauri && cargo check --tests && cargo test --lib",

@@ -187,6 +187,53 @@ workstation at the server without anyone typing it.
 The window then loads `https://spatialdb.example.com/` — the same login, the same
 session cookie, the same app. Nothing is different until you drag a file in.
 
+## The drop helper (Dec 21)
+
+`src-tauri/src/helper.rs`, `src-tauri/setup/helper.html`, HELPER-BRIEF.md, API.md
+"Helpers and the Incoming tray". A SECOND binary from the same crate,
+`spatialdb-helper`: a small window files are dropped on. It is for using spatialdb
+in an ordinary browser (Firefox is much faster than this client's WebKit window on
+NVIDIA/Xorg): the browser cannot learn a dropped file's path, the helper can.
+
+```bash
+npm run helper:dev                      # cargo run --bin spatialdb-helper
+SPATIALDB_URL=https://spatialdb.example.com npm run helper:dev
+npm run desktop:install                 # installs it beside the client, menu entry "spatialdb helper"
+```
+
+What it does with a drop: classifies everything at once and sends each item to the
+server with its bar running; then runs ffprobe file by file and sends each item
+again, whole. The items wait in your Incoming tray in the web app. It runs ffprobe
+on picture, sound and a sequence's first frame; a PDF or an IMF goes as it is.
+
+What it will never do, by construction (the header of `helper.rs` has the list):
+take a request from the server (it opens no port and reads a reply for its status
+and an error sentence only), write or delete a file, run anything but ffprobe, or
+read a path that was not dropped on its own window. Its token can add to your tray
+and nothing else, is kept in `helper` in the app's config directory readable by you
+alone (0600), is tied to the server that issued it, and never follows a redirect.
+
+- **First run**: the server address (shared with the client: `SPATIALDB_URL`, then
+  the config file, then the baked default), your email and password. The password
+  goes once to `POST /api/auth/helper` and is not kept. Revoke a helper in the web
+  app's Settings (not built yet: `DELETE /api/helpers/:id` meanwhile).
+- **TLS**: rustls, verifying against the SYSTEM trust store, so Caddy's internal CA
+  is trusted exactly when the machine trusts it (`security.pki.certificateFiles` on
+  NixOS, `update-ca-trust` on Rocky). There is no switch to skip verification.
+  The crypto is `ring`, not rustls's default `aws-lc`: aws-lc needs cmake and an
+  assembler at build time; ring needs only the C compiler a Tauri build already
+  has. rustls marks ring's provider deprecated for having no post-quantum key
+  exchange. A known trade, taken for the build.
+- **No hashes, no waveform, no Resolve yet** (HELPER-BRIEF H4, H5), and the web app
+  has no tray yet (H3): until it does, what a helper sends is only visible through
+  `GET /api/incoming`.
+- **Tested** (Dec 21, in a Linux VM on Xvfb, WebKitGTK 2.52): the window, signing in
+  through the form, the token file's mode, a real XDND drag of a file, a PDF and a
+  folder of frames onto the window, and what arrived in the tray. NOT tested: Sway
+  (Wayland), macOS, a real file manager, HTTPS against the Caddy CA.
+- By hand against a running server:
+  `SPATIALDB_TEST_SERVER=… SPATIALDB_TEST_EMAIL=… SPATIALDB_TEST_PASSWORD=… cargo test --lib helper::tests::a_drop_reaches_the_tray -- --ignored --nocapture`
+
 ## Building for distribution
 
 ```bash

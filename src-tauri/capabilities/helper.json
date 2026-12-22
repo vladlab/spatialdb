@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "helper",
+  "description": "The drop helper's own bundled page (setup/helper.html, tauri://localhost), in the helper's own window: sign in and out, see what was dropped, send again. No remote origin is ever granted anything here, and the page never handles a path: drops are taken in Rust (src/helper.rs).",
+  "windows": ["helper"],
+  "permissions": ["core:default", "allow-helper-state", "allow-helper-sign-in", "allow-helper-sign-out", "allow-helper-clear", "allow-helper-resend"]
+}
