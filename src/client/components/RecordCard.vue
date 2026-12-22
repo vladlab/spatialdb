@@ -641,9 +641,12 @@ function onPointerDown(e: PointerEvent) {
 .card-val.derived { color: var(--text-secondary); font-style: italic; }
 .card-val.broken { color: var(--danger); }
 
-.handle { position: absolute; opacity: 0; }
-.handle-e { top: 0; right: 0; width: 8px; height: 100%; cursor: ew-resize; }
+/* ABOVE the card's parts: the head, title and body were given `z-index: 1` to sit over the
+   watermark (Nov 14), which also put them over these — the edges stopped taking a press and
+   only the corner (its own z-index) still resized. Under the ⊕ and the folder handle (4). */
+.handle { position: absolute; opacity: 0; z-index: 2; }
+.handle-e { top: var(--head-h); right: 0; bottom: 0; width: 8px; cursor: ew-resize; }   /* from under the strip: the × stays a clean click */
 .handle-s { bottom: 0; left: 0; width: 100%; height: 8px; cursor: ns-resize; }
-.handle-se { bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 1; }
+.handle-se { bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 3; }
 .card:hover .handle { opacity: 1; }
 </style>
