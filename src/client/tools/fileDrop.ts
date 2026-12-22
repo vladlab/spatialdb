@@ -47,7 +47,7 @@ import { confirmDialog, askFull, type CompareTable } from '../dialogs';
 
 /** What src-tauri/src/tools/classify.rs returns per unit — declared in the contract, since a helper sends the same value (contract/incoming.ts). */
 export type { Unit } from '../../contract/incoming';
-import type { Unit } from '../../contract/incoming';
+import type { IncomingRow, Unit } from '../../contract/incoming';
 
 export const VIA: MutateOptions = { via: 'file_drop' };
 const FOLLOW_UP: MutateOptions = { via: 'file_drop', undoable: false };
@@ -305,8 +305,25 @@ export interface DropContext {
   labelOf?: (recordId: string) => string;
 }
 
-/** What a drop came to: `refused` names a record that flashed the drop away (too many files onto one record). */
-export interface DropOutcome { refused?: string }
+/**
+ * What a drop came to. `refused` names a record that flashed the drop away (too many
+ * files onto one record). `handled`: the units this drop is FINISHED with — each
+ * became a record, updated one, or was found to be the record it was dropped on.
+ * A unit that was skipped, refused or cancelled is not in it (the Incoming tray
+ * keeps those: `runIncomingDrop`).
+ */
+export interface DropOutcome { refused?: string; handled?: Unit[] }
+
+/**
+ * Where a drop's units and their analyzers' outputs COME FROM. Two sources, one set
+ * of rules (`runUnits`):
+ *
+ *   the desktop client   the shell classifies the dropped paths and runs each
+ *                        program when asked (`runFileDrop`)
+ *   the Incoming tray    a helper already did both, on the computer the files are
+ *                        on, and sent the answers with the unit (`runIncomingDrop`)
+ */
+export type Analyze = (unit: Unit, analyzer: string) => Promise<{ outputs: Record<string, unknown> }>;
 
 const enabledTables = (store: Store) => [...store.state.tables.values()]
   .filter((t) => (t.tools as Partial<TablesTools> | undefined)?.file_drop && (!t.kind || t.kind === 'records'))
@@ -391,7 +408,39 @@ export function comparisonTable(before: { name: string; path: string; print: Fin
  *   ANOTHER record is refused with that record to open, so two records never
  *   claim one file.
  */
-export async function runFileDrop(ctx: DropContext, paths: string[], target: DropTarget): Promise<DropOutcome> {
+export function runFileDrop(ctx: DropContext, paths: string[], target: DropTarget): Promise<DropOutcome> {
+  return runUnits(ctx, () => invoke<Unit[]>('classify', { paths }), (unit, analyzer) => invoke<{ outputs: Record<string, unknown> }>('analyze', { unit, analyzer }), target);
+}
+
+/**
+ * Items from the INCOMING TRAY (contract/incoming.ts, client/incoming.ts) dropped
+ * on a table, a canvas or a record: the same rules as a file dropped there in the
+ * desktop client, with nothing asked of any shell — the helper classified and
+ * probed each file where it lives, and the item carries the answers. The recipe,
+ * the vocabulary and the mapping are applied HERE, now, by the table it landed on.
+ *
+ * `placed`: the ids of the items this drop is finished with, for the tray to let go
+ * of. An item that was skipped (its path is already a record), refused or cancelled
+ * stays in the tray.
+ *
+ * An analyzer the table's recipe wants and the helper did not run (ffprobe missing
+ * on that computer, or a kind of file it does not probe) is said per file, exactly
+ * as a failed probe is in the desktop client; the record is still made.
+ */
+export async function runIncomingDrop(ctx: DropContext, items: IncomingRow[], target: DropTarget): Promise<{ refused?: string; placed: string[] }> {
+  const byUnit = new Map<Unit, IncomingRow>(items.map((i) => [i.unit, i]));
+  const analyze: Analyze = async (unit, analyzer) => {
+    const item = byUnit.get(unit);
+    const outputs = item?.outputs[analyzer];
+    if (outputs) return { outputs };
+    throw item?.errors[analyzer] ?? `the helper on ${item?.host || 'that computer'} did not run it on this file`;
+  };
+  const r = await runUnits(ctx, async () => items.map((i) => i.unit), analyze, target);
+  return { refused: r.refused, placed: (r.handled ?? []).flatMap((u) => byUnit.get(u)?.id ?? []) };
+}
+
+/** The rules above, for units from either source (`Analyze`). */
+export async function runUnits(ctx: DropContext, classify: () => Promise<Unit[]>, analyze: Analyze, target: DropTarget): Promise<DropOutcome> {
   const { store } = ctx;
   const tableId = await chooseTable(store, target);
   if (!tableId) return {};
@@ -410,7 +459,7 @@ export async function runFileDrop(ctx: DropContext, paths: string[], target: Dro
   const labelOf = ctx.labelOf ?? ((id: string) => String(store.state.records.get(id)?.data[pathKey] ?? id));
 
   let units: Unit[];
-  try { units = await invoke<Unit[]>('classify', { paths }); }
+  try { units = await classify(); }
   catch (e) { notice(`file drop: ${String(e)}`, 'error'); return {}; }
   if (!units.length) { notice('nothing droppable in that (empty folder?)', 'warn'); return {}; }
 
@@ -438,7 +487,7 @@ export async function runFileDrop(ctx: DropContext, paths: string[], target: Dro
     const cmp = compareFingerprints(recorded, dropped);
     const current = String(onto.data[pathKey] ?? '');
     const fs = steps.find((s) => s.step.analyzer === 'filesystem')!;
-    if (cmp.verdict === 'same' && current === u.path) { notice(`${u.name}: nothing to update — same path, size and modified date as this record`); return {}; }
+    if (cmp.verdict === 'same' && current === u.path) { notice(`${u.name}: nothing to update — same path, size and modified date as this record`); return { handled: [u] }; }
     // Looks the same AND sits somewhere else: a move or a rename. (The same path
     // with only a size to go by is offered as a Replace — a refresh is the one
     // thing dropping a file onto its own record can be asking for.)
@@ -459,7 +508,7 @@ export async function runFileDrop(ctx: DropContext, paths: string[], target: Dro
       else delete m.data[manifestKey ?? '\0'];
       store.mutate({ type: 'record.update', id: onto.id, set: m.data, unset: [] }, VIA);
       notice(`${labelOf(onto.id)}: path updated to ${u.path}`);
-      return {};
+      return { handled: [u] };
     }
     if (!store.state.records.has(onto.id)) return {};
     // ── one synchronous run: clear what the recipe owns, write what is known now ──
@@ -480,8 +529,8 @@ export async function runFileDrop(ctx: DropContext, paths: string[], target: Dro
     // ── end of the undo step ──
     notice(`${u.name}: file info replaced on ${labelOf(onto.id)}`);
     for (const sk of new Set(allSkipped)) notice(`not written — ${sk}`, 'warn');
-    await followUp(store, [{ id: onto.id, unit: u }], applying, fields, rowsOf, tableNameOf);
-    return {};
+    await followUp(store, [{ id: onto.id, unit: u }], applying, fields, rowsOf, tableNameOf, analyze);
+    return { handled: [u] };
   }
 
   /* ── on empty space ── */
@@ -525,8 +574,8 @@ export async function runFileDrop(ctx: DropContext, paths: string[], target: Dro
       existing.map((u) => ({ id: byPath.get(u.path)!.id, label: labelOf(byPath.get(u.path)!.id) })));
   }
   for (const s of new Set(allSkipped)) notice(`not written — ${s}`, 'warn');
-  await followUp(store, touched, applying, fields, rowsOf, tableNameOf);
-  return {};
+  await followUp(store, touched, applying, fields, rowsOf, tableNameOf, analyze);
+  return { handled: touched.map((t) => t.unit) };
 }
 
 /**
@@ -536,13 +585,13 @@ export async function runFileDrop(ctx: DropContext, paths: string[], target: Dro
  * in seconds and nothing waits behind a 100 GB read.
  */
 async function followUp(store: Store, touched: Array<{ id: string; unit: Unit }>, applying: (u: Unit) => Array<{ step: Step; map: Map<string, string> }>,
-                        fields: FieldRow[], rowsOf: RowsOf, tableNameOf: (id: string) => string) {
+                        fields: FieldRow[], rowsOf: RowsOf, tableNameOf: (id: string) => string, analyze: Analyze) {
   const run = async (id: string, unit: Unit, step: Step, map: Map<string, string>) => {
     if (!store.state.records.has(id)) return;   // undone meanwhile: write nothing
     const a = analyzerOf(step.analyzer);
     jobs.set(id, { label: a?.program ?? a?.name ?? step.analyzer, manual: false });
     try {
-      const raw = await invoke<{ outputs: Record<string, unknown> }>('analyze', { unit, analyzer: step.analyzer });
+      const raw = await analyze(unit, step.analyzer);
       const { outputs, unknown, raws } = withVocabulary(step.analyzer, raw.outputs as Record<string, unknown>, unit);
       const routed = routeLinks(outputs, raws, map, fields, rowsOf, tableNameOf);
       const { data, skipped } = mappedData(routed.outputs, map, fields);

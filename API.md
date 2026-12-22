@@ -392,6 +392,17 @@ events on; the store itself ignores them).
 Items nobody places or dismisses for `INCOMING_DAYS` (7) are cleared, at startup and
 hourly. A helper whose owner is disabled or made a viewer is refused.
 
+**In the web app** (`client/incoming.ts`, `components/IncomingTray.vue`,
+`test/incomingtray.ts`): the tray is a column at the far right of the window, there
+only while something is waiting. A placeholder dragged onto a table, a canvas or a
+record goes through `runIncomingDrop` (`client/tools/fileDrop.ts`), which is
+`runFileDrop` with a different SOURCE: the units and each analyzer's outputs come
+from the item instead of a shell. Every rule of a drop is shared (`runUnits`). An
+item is deleted when the drop is finished with it (it became a record, updated one,
+or was the record it was dropped on); skipped, refused or cancelled, it stays.
+While an item's `progress` is not null it shows a bar and cannot be dragged.
+Settings › Helpers lists and revokes.
+
 ### `structured` values: shapes, manifests, audio and video layouts
 
 `sql/012`, rules in the tenth shared contract file, **`src/contract/shapes.ts`**.

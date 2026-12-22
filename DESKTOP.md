@@ -216,7 +216,7 @@ alone (0600), is tied to the server that issued it, and never follows a redirect
 - **First run**: the server address (shared with the client: `SPATIALDB_URL`, then
   the config file, then the baked default), your email and password. The password
   goes once to `POST /api/auth/helper` and is not kept. Revoke a helper in the web
-  app's Settings (not built yet: `DELETE /api/helpers/:id` meanwhile).
+  app: Settings › Helpers.
 - **TLS**: rustls, verifying against the SYSTEM trust store, so Caddy's internal CA
   is trusted exactly when the machine trusts it (`security.pki.certificateFiles` on
   NixOS, `update-ca-trust` on Rocky). There is no switch to skip verification.
@@ -224,9 +224,14 @@ alone (0600), is tied to the server that issued it, and never follows a redirect
   assembler at build time; ring needs only the C compiler a Tauri build already
   has. rustls marks ring's provider deprecated for having no post-quantum key
   exchange. A known trade, taken for the build.
-- **No hashes, no waveform, no Resolve yet** (HELPER-BRIEF H4, H5), and the web app
-  has no tray yet (H3): until it does, what a helper sends is only visible through
-  `GET /api/incoming`.
+- **In the web app** (Dec 22, `client/incoming.ts`, `IncomingTray.vue`): what a
+  helper sent waits in the INCOMING TRAY, a column at the far right of the window
+  that is there only while something is waiting. Drag a placeholder onto a table, a
+  canvas or a record: the same rules as a file dropped there in this client
+  (`tools/fileDrop.ts`: `runIncomingDrop` beside `runFileDrop`, one `runUnits`), with
+  the table's recipe applied to what the helper read. Works in any browser, and in
+  this client too.
+- **No hashes, no waveform, no Resolve yet** (HELPER-BRIEF H4, H5).
 - **Tested** (Dec 21, in a Linux VM on Xvfb, WebKitGTK 2.52): the window, signing in
   through the form, the token file's mode, a real XDND drag of a file, a PDF and a
   folder of frames onto the window, and what arrived in the tray. NOT tested: Sway

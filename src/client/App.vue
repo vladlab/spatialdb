@@ -48,7 +48,11 @@
   <div v-else-if="store.auth.value === 'in' && note" class="note-host">
     <NotePage v-if="ready" :key="note.record + note.field" :store="store" :record-id="note.record" :field-id="note.field" />
   </div>
-  <div v-else-if="store.auth.value === 'in'" class="app">
+  <!-- THE FRAME: the app, and — at the far right of everything, full height, only while
+       something is waiting in it — the Incoming tray (client/incoming.ts). The tray is a
+       real column: the app gives up its width to it; nothing floats over anything. -->
+  <div v-else-if="store.auth.value === 'in'" class="frame" :class="{ 'has-incoming': incoming.length > 0 }">
+  <div class="app">
     <header class="topbar">
       <button class="ghost tree-toggle" :class="{ on: treeOpen }" title="Show or hide the navigation tree" @click="treeOpen = !treeOpen">☰</button>
       <nav class="crumbs" aria-label="Breadcrumb">
@@ -151,7 +155,8 @@
     <TableSettings v-if="tableSettings" :store="store" :table-id="tableSettings" @close="tableSettings = ''" />
 
     <!-- What is being dragged, following the pointer. One ghost for every source. -->
-    <div v-if="dragGhost.active" class="drag-ghost" :class="{ over: dragGhost.over }"
+    <!-- Not while files are over a RECORD: there the overlay's own label follows the pointer and says what letting go does. -->
+    <div v-if="dragGhost.active && !(fileDrag.active && dropTarget)" class="drag-ghost" :class="{ over: dragGhost.over }"
          :style="{ left: dragGhost.x + 'px', top: dragGhost.y + 'px' }">
       {{ dragGhost.label }}<span v-if="dragGhost.count > 1" class="drag-count">{{ dragGhost.count }}</span>
     </div>
@@ -161,8 +166,9 @@
 
     <DialogHost />
 
-    <!-- Desktop app only (client/desktop.ts): files being dragged over the window,
-         and what the tools are doing. In a browser neither ever appears. -->
+    <!-- Files being dragged over the view, from either source: the desktop client's
+         native drag (client/desktop.ts), or a placeholder carried out of the Incoming
+         tray (client/incoming.ts) — one overlay, one ring, one sentence for both. -->
     <!-- Over a RECORD (a card, a row) the overlay goes clear and the label follows the
          pointer: the ring on the record says which, the label says what letting go does. -->
     <div v-if="fileDrag.active" class="file-drop" :class="{ ok: dropReady, onto: !!dropTarget }">
@@ -189,6 +195,8 @@
       <div v-for="e in savingFailing" :key="e" class="error-line">{{ e }}</div>
     </div>
   </div>
+  <IncomingTray :store="store" />
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -199,7 +207,9 @@ import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 
 import { dismiss, fileDrag, handshake, holdNotices, isDesktop, jobs, listenFileDrops, notice, notices } from './desktop';
 import { logMessage } from './log';
 import MessageLog from './components/MessageLog.vue';
-import { runFileDrop } from './tools/fileDrop';
+import { runFileDrop, runIncomingDrop, type DropContext, type DropOutcome, type DropTarget } from './tools/fileDrop';
+import IncomingTray from './components/IncomingTray.vue';
+import { followIncoming, incoming, onIncomingDrop, removeIncoming } from './incoming';
 import { SCOPE, useScope } from './scope';
 import { CANVAS_JUMP } from './canvasJump';
 import { formatScope, parseScope } from '../contract/scope';
@@ -703,20 +713,38 @@ const dropMessage = computed(() => {
   const st = view.value === 'canvas' ? canvasRef.value?.stackTargetAtClient(fileDrag.x, fileDrag.y) : null;
   return `Drop ${fileDrag.count === 1 ? 'to add to' : `${fileDrag.count} items into`} ${dropWhere.value}${st ? ` — linked to ${derived.labelOfId(st.recordId) || 'this stack\'s record'}` : ''}`;
 });
-function onFilesDropped(paths: string[], x: number, y: number) {
+/**
+ * Files let go over the view at (x, y) — from the desktop client's native drag, or
+ * as placeholders carried out of the Incoming tray. WHERE they go is decided once,
+ * here: the open table, or the open canvas at the pointer, or the record under it.
+ * `run` is the source's own half (tools/fileDrop.ts): the same rules either way.
+ */
+function dropFilesAt(run: (ctx: DropContext, target: DropTarget) => Promise<DropOutcome>, x: number, y: number) {
   const onto = dropTarget.value ?? findDropTarget();
   dropTarget.value = null;
   const ctx = { store, createRecord: scopeApi.createRecord, defaults: view.value === 'canvas' ? canvasRef.value?.defaultsAtClient(x, y) : undefined,
                 openRecord: (id: string) => { openRecordId.value = id; }, labelOf: (id: string) => derived.labelOfId(id) || id };
   const flash = (r: { refused?: string }) => { if (r.refused && view.value === 'canvas') canvasRef.value?.refuse(r.refused); };
   // A drop that dies half way must SAY so: a swallowed rejection reads as "the drop did nothing".
-  const failed = (e: unknown) => { console.error('[desktop] file drop', e); notice(`file drop: ${String(e)}`, 'error'); };
-  if (view.value === 'table' && tableId.value) runFileDrop(ctx, paths, { tableId: tableId.value, onto }).then(flash).catch(failed);
+  const failed = (e: unknown) => { console.error('[file drop]', e); notice(`file drop: ${String(e)}`, 'error'); };
+  if (view.value === 'table' && tableId.value) run(ctx, { tableId: tableId.value, onto }).then(flash).catch(failed);
   else if (view.value === 'canvas' && canvasId.value && canvasRef.value) {
     const c = canvasRef.value;
-    runFileDrop(ctx, paths, { canvas: { id: canvasId.value, clientX: x, clientY: y, place: c.placeMany }, onto }).then(flash).catch(failed);
+    run(ctx, { canvas: { id: canvasId.value, clientX: x, clientY: y, place: c.placeMany }, onto }).then(flash).catch(failed);
   } else notice('Open a table or canvas first, then drop the files there', 'warn');
 }
+function onFilesDropped(paths: string[], x: number, y: number) { dropFilesAt((ctx, target) => runFileDrop(ctx, paths, target), x, y); }
+/* The Incoming tray (client/incoming.ts): what a helper read, dropped here. An item
+   leaves the tray when the drop is FINISHED with it; one that was skipped, refused or
+   cancelled stays, to be dropped somewhere else or dismissed. */
+const stopIncomingDrops = onIncomingDrop((items, x, y) => dropFilesAt(async (ctx, target) => {
+  const r = await runIncomingDrop(ctx, items, target);
+  void removeIncoming(store, r.placed);
+  return r;
+}, x, y));
+let stopIncoming: (() => void) | null = null;
+watch(() => store.auth.value, (a) => { stopIncoming?.(); stopIncoming = a === 'in' ? followIncoming(store) : null; }, { immediate: true });
+onUnmounted(() => { stopIncomingDrops(); stopIncoming?.(); });
 let unlistenDrops: (() => void) | null = null;
 onMounted(async () => {
   if (!isDesktop()) return;
@@ -883,7 +911,11 @@ body {
   color: var(--text-primary);
   font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
-.app { display: flex; flex-direction: column; height: 100%; }
+/* The app, and the Incoming tray at its right (a real column — IncomingTray.vue). */
+.frame { display: flex; height: 100%; }
+.app { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+/* The corner notices are the window's, not the app's: they step aside for the tray. */
+.frame.has-incoming .desk-notices { right: calc(12px + 236px); }
 .note-host { height: 100%; }
 
 .topbar {
