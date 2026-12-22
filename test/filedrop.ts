@@ -349,6 +349,9 @@ async function main() {
     check('▶ md5 on a channel set: the shell is told the SET\'s count, total and date; then the tray\'s manifest SHOWS each member\'s hash beside its channel (short, the full value on hover)', await until(() => w.findAll('.record-panel .mv-member-hash').length === 6)
       && w.findAll('.record-panel .mv-member-hash').every((c: any) => /^md5:/.test(c.text()) && /^md5:[0-9a-f]{32}$/.test(c.attributes('title') ?? ''))
       && (() => { const e = calls.find((c) => c.cmd === 'analyze_path')?.args.expect; return e?.files === 6 && e?.bytes === 6000 && e?.modified === T0; })(), w.findAll('.record-panel .mv-member-hash').map((c: any) => c.text()).join('|'));
+    // A folder is not an identity: three mixes as mono WAVs in one folder are three records with ONE path,
+    // and the shell classifying the folder afresh took the first set for all of them (Dec 22).
+    check('…and WHICH set of its folder it is (`which.members`: the manifest\'s member paths) — the folder may hold other mixes', (() => { const m = calls.find((c) => c.cmd === 'analyze_path')?.args.which?.members; return Array.isArray(m) && m.length === 6 && m.every((x: unknown) => typeof x === 'string' && !String(x).startsWith('/')); })(), JSON.stringify(calls.find((c) => c.cmd === 'analyze_path')?.args.which));
 
     console.log('\nF6f. Vocabulary outputs into LINK fields — a table of the owner\'s rows (Oct 17)');
     // Containers (Name, Aliases) and Codecs (Name, Aliases) are the owner's vocabulary

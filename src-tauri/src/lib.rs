@@ -308,10 +308,11 @@ pub struct AnalyzedPath { unit: tools::classify::Unit, outputs: serde_json::Map<
 /// applies: unless it is already under something dropped this session, a NATIVE
 /// dialog — one the served page cannot draw or answer — asks the person first, and
 /// a yes allows that path for the rest of the session. Classified fresh, so a
-/// folder of mono WAVs is hashed as the channel set it is. `expect` (optional): what
-/// the record holds about the file; the call fails before reading when it differs.
+/// folder of mono WAVs is hashed as the channel set it is — `which` (optional)
+/// saying WHICH set or sequence of the folder the record is. `expect` (optional):
+/// what the record holds about the file; the call fails before reading when it differs.
 #[tauri::command]
-async fn analyze_path(app: AppHandle, allowed: State<'_, Allowed>, jobs: State<'_, Jobs>, path: String, analyzer: String, job: Option<u64>, expect: Option<tools::classify::Expect>) -> Result<AnalyzedPath, String> {
+async fn analyze_path(app: AppHandle, allowed: State<'_, Allowed>, jobs: State<'_, Jobs>, path: String, analyzer: String, job: Option<u64>, expect: Option<tools::classify::Expect>, which: Option<tools::classify::Which>) -> Result<AnalyzedPath, String> {
     if allowed.check(&path).is_err() {
         if !Path::new(&path).exists() { return Err(format!("{path}: not found on this computer")); }
         let (a, p, h) = (analyzer.clone(), path.clone(), app.clone());
@@ -326,7 +327,11 @@ async fn analyze_path(app: AppHandle, allowed: State<'_, Allowed>, jobs: State<'
         allowed.add(&[PathBuf::from(&path)]);
     }
     let root = allowed.check(&path)?;
-    let unit = tools::classify::classify(&[root]).into_iter().next().ok_or_else(|| format!("{path}: nothing there to analyze"))?;
+    // `which`: a folder holds several units (three mixes as mono WAVs, two sequences)
+    // and every one of their records has the folder as its path — so the record's
+    // own manifest says which is meant (tools/classify.rs `pick`). Only ever matched
+    // against what was classified under the allowed path; never opened as a path.
+    let unit = tools::classify::pick(tools::classify::classify(&[root]), which.as_ref()).map_err(|e| format!("{path}: {e}"))?;
     // `expect`: the size, date and file count the record holds. A file that no
     // longer has them is not the file the record describes, and a hash of it would
     // be stored against the wrong one — so say so now, for the price of a stat,

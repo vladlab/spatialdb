@@ -585,6 +585,25 @@ export function manualSteps(store: Store, tableId: string): Array<{ index: numbe
 }
 
 /**
+ * WHICH unit at its path a record is, for `analyze_path`. A folder is not an
+ * identity: three mixes delivered as mono WAVs in one folder are three records
+ * with the same path, and so are two sequences in one folder — and the shell,
+ * classifying the folder afresh, would otherwise take the first for all of them
+ * (a 5.1's record got the stereo's waveform, Dec 22). The record's own manifest
+ * tells them apart: a channel set's member paths, a sequence's pattern. Undefined
+ * for a plain file, a package, or a record with no manifest — then the path is all
+ * there is, as before.
+ */
+export function whichUnit(store: Store, recordId: string): { members?: string[]; pattern?: string } | undefined {
+  const record = store.state.records.get(recordId);
+  const key = record && filesystemKey(store, record.table_id, 'manifest');
+  const m = key ? Manifest.safeParse(record!.data[key]).data : undefined;
+  if (m?.kind === 'channel_set') return { members: m.members.map((x) => x.path) };
+  if (m?.kind === 'sequence') return { pattern: m.pattern };
+  return undefined;
+}
+
+/**
  * The recipe step that writes a waveform into THIS field — what the field's own
  * ▶ in the record tray runs (`runManualStep`) — or null when no step does.
  */
@@ -664,9 +683,10 @@ export async function runManualStep(store: Store, recordId: string, stepIndex: n
     // time; progress and cancel in the sidebar footer), not straight to the shell.
     const long = MANUAL_ONLY.has(step.analyzer);
     if (long) { const why = waveformUnavailable(); if (why) { notice(`${label} — ${why}`, 'warn'); return; } }
+    const which = whichUnit(store, recordId);
     const r = long
-      ? await runHash({ kind: 'path', path, analyzer: step.analyzer }, { recordId, name: path.split('/').pop() ?? path, total: 0, label }) as { unit: Unit; outputs: Record<string, unknown> }
-      : await invoke<{ unit: Unit; outputs: Record<string, unknown> }>('analyze_path', { path, analyzer: step.analyzer });
+      ? await runHash({ kind: 'path', path, analyzer: step.analyzer, which }, { recordId, name: path.split('/').pop() ?? path, total: 0, label }) as { unit: Unit; outputs: Record<string, unknown> }
+      : await invoke<{ unit: Unit; outputs: Record<string, unknown> }>('analyze_path', { path, analyzer: step.analyzer, ...(which ? { which } : {}) });
     if (!stepApplies(step, r.unit)) { notice(`${r.unit.name}: ${label} does not run on ${r.unit.media} ${r.unit.kind.replace('_', ' ')}s (the step's "runs on")`, 'warn'); return; }
     const { outputs, unknown, raws } = withVocabulary(step.analyzer, r.outputs, r.unit);
     const routed = routeLinks(outputs, raws, map, fields, vocabRowsOf(store), (id) => store.state.tables.get(id)?.name ?? 'the target table');
@@ -726,7 +746,7 @@ export async function runChecksum(store: Store, recordId: string, algo: string):
   const expect = print && print.bytes !== null ? { files: print.files, bytes: print.bytes, modified: print.modified } : undefined;
   jobs.set(recordId, { label, manual: true });
   try {
-    const r = await runHash({ kind: 'path', path, analyzer: step.analyzer, expect }, { recordId, name, total: Number(record.data[filesystemKey(store, record.table_id, 'total_size') ?? ''] ?? 0) || 0 }) as { unit: Unit; outputs: Record<string, unknown> };
+    const r = await runHash({ kind: 'path', path, analyzer: step.analyzer, expect, which: whichUnit(store, recordId) }, { recordId, name, total: Number(record.data[filesystemKey(store, record.table_id, 'total_size') ?? ''] ?? 0) || 0 }) as { unit: Unit; outputs: Record<string, unknown> };
     if (!stepApplies(step, r.unit)) { notice(`${r.unit.name}: an image sequence is not hashed`, 'warn'); return; }
     const current = store.state.records.get(recordId)?.data[manifestKey];
     const placed = withHashes(r.outputs, r.unit, current);

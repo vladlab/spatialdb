@@ -40,8 +40,9 @@ const KEEP_FINISHED = 6;
 
 type Request =
   | { kind: 'unit'; unit: unknown; analyzer: string }
-  /** `expect`: the size / date / file count the record holds — the shell refuses before reading when the file no longer has them. */
-  | { kind: 'path'; path: string; analyzer: string; expect?: { files: number | null; bytes: number; modified: number | null } };
+  /** `expect`: the size / date / file count the record holds — the shell refuses before reading when the file no longer has them.
+   *  `which`: which unit of a shared folder the record is (`whichUnit` in fileDrop.ts). */
+  | { kind: 'path'; path: string; analyzer: string; expect?: { files: number | null; bytes: number; modified: number | null }; which?: { members?: string[]; pattern?: string } };
 
 interface Pending { job: HashJob; req: Request; resolve: (v: unknown) => void; reject: (e: unknown) => void }
 const line: Pending[] = [];
@@ -115,7 +116,7 @@ async function pump() {
   try {
     const r = p.req.kind === 'unit'
       ? await invoke<{ outputs: Record<string, unknown> }>('analyze', { unit: p.req.unit, analyzer: p.req.analyzer, job: p.job.id })
-      : await invoke<{ unit: unknown; outputs: Record<string, unknown> }>('analyze_path', { path: p.req.path, analyzer: p.req.analyzer, job: p.job.id, ...(p.req.expect ? { expect: p.req.expect } : {}) });
+      : await invoke<{ unit: unknown; outputs: Record<string, unknown> }>('analyze_path', { path: p.req.path, analyzer: p.req.analyzer, job: p.job.id, ...(p.req.expect ? { expect: p.req.expect } : {}), ...(p.req.which ? { which: p.req.which } : {}) });
     p.job.state = 'done'; p.job.done = p.job.total;
     p.resolve(r);
   } catch (e) {

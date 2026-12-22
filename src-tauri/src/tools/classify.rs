@@ -117,6 +117,38 @@ fn with_stat(mut manifest: serde_json::Value, files: u64, bytes: u64, mtime: u64
 #[derive(Deserialize, Clone, Debug)]
 pub struct Expect { pub files: Option<u64>, pub bytes: u64, pub modified: Option<u64> }
 
+/// WHICH unit at a path a record is. A folder path is not an identity: three mixes
+/// delivered as mono WAVs in one folder are three channel sets — three records —
+/// with the same path, and so are two image sequences in one folder. What tells
+/// them apart is in each record's manifest, and the page sends it with
+/// `analyze_path`: a channel set's member paths (relative to the folder, as the
+/// manifest lists them), a sequence's pattern.
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct Which { pub members: Option<Vec<String>>, pub pattern: Option<String> }
+
+/// The unit the record describes, among everything classified at its path. With
+/// nothing to go by (a plain file, an older page) it is the first — as it always
+/// was. Otherwise it must MATCH: the first unit of a folder is somebody else's mix,
+/// and analyzing that one against this record is the bug this exists for.
+pub fn pick(units: Vec<Unit>, which: Option<&Which>) -> Result<Unit, String> {
+    let members = which.and_then(|w| w.members.as_ref());
+    let pattern = which.and_then(|w| w.pattern.as_ref());
+    if let Some(want) = members {
+        let mut want: Vec<&str> = want.iter().map(String::as_str).collect();
+        want.sort_unstable();
+        return units.into_iter().find(|u| {
+            let mut have: Vec<&str> = u.manifest["members"].as_array().map(|m| m.iter().filter_map(|x| x["path"].as_str()).collect()).unwrap_or_default();
+            have.sort_unstable();
+            u.kind == "channel_set" && have == want
+        }).ok_or_else(|| format!("the channel set this record describes ({}) is not in the folder as recorded — its files were renamed, moved or removed", want.join(", ")));
+    }
+    if let Some(want) = pattern {
+        return units.into_iter().find(|u| u.kind == "sequence" && u.manifest["pattern"].as_str() == Some(want.as_str()))
+            .ok_or_else(|| format!("the image sequence this record describes ({want}) is not in the folder"));
+    }
+    units.into_iter().next().ok_or_else(|| "nothing there to analyze".to_string())
+}
+
 /// Seconds two modification times may differ by and still be the same moment
 /// (filesystems round differently). contract/fingerprint.ts `MODIFIED_TOLERANCE`.
 const MODIFIED_TOLERANCE: u64 = 2;
@@ -352,6 +384,37 @@ mod stat_tests {
     use super::*;
 
     /// The stat is in every manifest: count, bytes, newest modification time.
+    #[test]
+    fn a_record_picks_its_own_unit_in_a_shared_folder() {
+        // Three mixes as mono WAVs in ONE folder: three channel sets with one path.
+        let dir = std::env::temp_dir().join(format!("spatialdb-pick-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for f in ["Show_ST_L.wav", "Show_ST_R.wav", "Show_ME_L.wav", "Show_ME_R.wav", "Show_51_L.wav", "Show_51_R.wav", "Show_51_C.wav", "Show_51_LFE.wav", "Show_51_Ls.wav", "Show_51_Rs.wav"] { fs::write(dir.join(f), b"x").unwrap(); }
+        let units = classify(&[dir.clone()]);
+        assert_eq!(units.iter().filter(|u| u.kind == "channel_set").count(), 3);
+        assert!(units.iter().all(|u| u.path == dir.to_string_lossy()), "they share the folder as their path");
+
+        let surround: Vec<String> = ["Show_51_L.wav", "Show_51_R.wav", "Show_51_C.wav", "Show_51_LFE.wav", "Show_51_Ls.wav", "Show_51_Rs.wav"].iter().map(|s| s.to_string()).collect();
+        let got = pick(units.clone(), Some(&Which { members: Some(surround.clone()), pattern: None })).unwrap();
+        assert_eq!(got.file_count, 6);
+        assert_eq!(got.name, "Show_51");
+        // …whatever order the record lists them in.
+        let mut reversed = surround.clone(); reversed.reverse();
+        assert_eq!(pick(units.clone(), Some(&Which { members: Some(reversed), pattern: None })).unwrap().name, "Show_51");
+        let me = pick(units.clone(), Some(&Which { members: Some(vec!["Show_ME_L.wav".into(), "Show_ME_R.wav".into()]), pattern: None })).unwrap();
+        assert_eq!(me.name, "Show_ME");
+
+        // A set that is no longer there as recorded is an error, never the neighbour.
+        let gone = pick(units.clone(), Some(&Which { members: Some(vec!["Show_ST_L.wav".into(), "Show_ST_R.wav".into(), "Show_ST_C.wav".into()]), pattern: None })).unwrap_err();
+        assert!(gone.contains("is not in the folder as recorded"), "{gone}");
+        // Nothing to go by: the first, as before.
+        assert_eq!(pick(units.clone(), None).unwrap().name, units[0].name);
+        assert_eq!(pick(units.clone(), Some(&Which::default())).unwrap().name, units[0].name);
+        assert!(pick(Vec::new(), None).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_manifest_carries_its_stat() {
         let dir = std::env::temp_dir().join(format!("spatialdb-stat-{}", std::process::id()));
