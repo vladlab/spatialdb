@@ -14,7 +14,7 @@
  */
 
 import { FIELD_TYPES } from '../contract/mutations';
-import { LABEL_TYPES } from '../contract/labels';
+import { PRIMARY_TYPES } from '../contract/labels';
 import { LOOKUP_TARGET_TYPES, lookupConfigError, lookupOptionsOf } from '../contract/lookups';
 import { backlinkConfigError, backlinkSourceOf, leadsTo } from '../contract/backlinks';
 import { arrowStyleOf, type ArrowStyle } from '../contract/arrows';
@@ -764,7 +764,7 @@ export function useSchemaActions(store: Store) {
    */
   function makePrimary(id: string) {
     const f = store.state.fields.get(id);
-    if (!f || !LABEL_TYPES.has(f.type)) return;
+    if (!f || !PRIMARY_TYPES.has(f.type)) return;
     // Renumbered whatever the list says: this is THE act about which field is first.
     setArrangement(f.table_id, fieldFirst(arrangement(f.table_id), id), true);
   }
@@ -772,9 +772,9 @@ export function useSchemaActions(store: Store) {
   /** Is this the field that names the table's records? */
   function isPrimary(id: string): boolean {
     const f = store.state.fields.get(id);
-    return !!f && fields(f.table_id).find((x) => LABEL_TYPES.has(x.type))?.id === id;
+    return !!f && fields(f.table_id).find((x) => PRIMARY_TYPES.has(x.type))?.id === id;
   }
-  const canBePrimary = (f: { type: string }) => LABEL_TYPES.has(f.type);
+  const canBePrimary = (f: { type: string }) => PRIMARY_TYPES.has(f.type);
 
   async function deleteField(id: string): Promise<boolean> {
     const f = store.state.fields.get(id);

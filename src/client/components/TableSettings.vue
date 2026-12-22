@@ -146,7 +146,7 @@ import CardIconSettings from './CardIconSettings.vue';
 import FieldSettings from './FieldSettings.vue';
 import FieldForm from './FieldForm.vue';
 import { SYSTEM_FIELD_TYPES } from '../../contract/systemFields';
-import { LABEL_TYPES } from '../../contract/labels';
+import { PRIMARY_TYPES } from '../../contract/labels';
 import { choicesOf } from '../../contract/values';
 import { shapeOf } from '../../contract/shapes';
 import { fieldTypeName } from '../../contract/richtext';
@@ -230,15 +230,15 @@ function rowClass(row: Row) {
  * held, by the order SHOWN — so a drag previews what it would rename.
  */
 const primaryId = computed(() => {
-  if (!drag.value) return ownFields.value.find((f) => LABEL_TYPES.has(f.type))?.id ?? null;
+  if (!drag.value) return ownFields.value.find((f) => PRIMARY_TYPES.has(f.type))?.id ?? null;
   const by = new Map(ownFields.value.map((f) => [f.id, f]));
-  return flatOrder(drag.value.draft).find((id) => LABEL_TYPES.has(by.get(id)?.type ?? '')) ?? null;
+  return flatOrder(drag.value.draft).find((id) => PRIMARY_TYPES.has(by.get(id)?.type ?? '')) ?? null;
 });
 /** The field the next reorder would make primary, when that is NOT the one that is — else null. */
 const primaryWarning = computed(() => {
   if (drag.value) return null;
   const by = new Map(ownFields.value.map((f) => [f.id, f]));
-  const next = flatOrder(shown.value).map((id) => by.get(id)).find((f) => f && LABEL_TYPES.has(f.type));
+  const next = flatOrder(shown.value).map((id) => by.get(id)).find((f) => f && PRIMARY_TYPES.has(f.type));
   return next && next.id !== primaryId.value ? next.name : null;
 });
 const canStep = (id: string, dir: -1 | 1) => stepField(shown.value, id, dir) !== shown.value;

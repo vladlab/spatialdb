@@ -53,6 +53,7 @@ check('a separator run stays together ("Down_-24")', wrapTitle('Fold_Down_-24LKF
 
 console.log('\nT2. Heights');
 check('one line is exactly today\'s title height', titleHeight(1) === CARD_TITLE_H && cardHeight(3, false) === cardHeight(3, false, 0, 1));
+check('NO title row (a note names the record): the strip, then the body', titleHeight(0) === 0 && cardHeight(0, false, 1, 0) === cardHeight(0, false, 1, 1) - CARD_TITLE_H);
 check('each more line adds one title line', titleHeight(3) - titleHeight(1) === 2 * CARD_TITLE_LINE_H && cardHeight(3, false, 0, 3) - cardHeight(3, false) === 2 * CARD_TITLE_LINE_H);
 check('a FOLDED card keeps its whole title (it wraps there too)', cardHeight(3, true, 0, 4) - cardHeight(3, true) === 3 * CARD_TITLE_LINE_H);
 check('effectiveHeight passes the lines through, and a hand height cannot cut a title', effectiveHeight(null, 2, false, 0, 2) === cardHeight(2, false, 0, 2)

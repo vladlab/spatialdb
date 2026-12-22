@@ -149,6 +149,11 @@ key order — not preserved — so an unnamed record could change label on reloa
 **`name` is no longer special.** A record whose primary cell is empty is labelled
 `(untitled)` by the server and by a short id on the client.
 
+**A note can be the primary field** (Dec 21 2026): `rich_text` — a canvas note is one —
+counts too (`PRIMARY_TYPES`). Its records are named by the note's first line that has
+text, cut at 80 characters, computed on read and never stored. For tables of things
+with no name to type: a Notes table is only its note.
+
 ### Assets: files the database refers to
 
 Screenshots in notes, attached PDFs, later waveform and QC images. **Not

@@ -363,6 +363,16 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
 
 ## Needs eyes (built, tested headlessly, never SEEN)
 
+- **A note that names its record (Dec 21).** A rich text field or canvas note can be the
+  primary field (★: "make primary", or drag it first in Table settings). Its records are
+  called by the note's first line everywhere — pills, search, the hand, the tray's title.
+  On the canvas such a card has NO title row: the table strip, then the note with no
+  field name over it; the fold arrow moves into the strip; "saving… / saved" sits in the
+  note's bottom-right corner, over the text. Folded, the card is its first line. New
+  cards of it default to 240 wide rather than the width of the first line. Never seen:
+  any of it — the fold arrow in the strip, the saved words over the last line, the note
+  starting flush under the strip. An EMPTY note is still called by a short id in pills.
+
 - **Pill arrows (Dec 15).** Right-click a card → "Fields on … cards…": a link or
   backlink field now has an "arrows" button after its pin. It opens a list of the
   PILLS' own relations (for a Batch card's Files: Inputs/"Used in", Outputs…); tick

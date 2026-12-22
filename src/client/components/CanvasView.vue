@@ -448,7 +448,7 @@
             </div>
           </div>
         </div>
-        <p class="ctx-note">The title is always the primary field (★ in the grid).<template v-if="!hideEmpty"> Empty fields are shown on this canvas — “empty: shown” in the toolbar switches that.</template></p>
+        <p class="ctx-note">The title is always the primary field (★ in the grid) — a note that is the primary field is the card itself, with no title over it.<template v-if="!hideEmpty"> Empty fields are shown on this canvas — “empty: shown” in the toolbar switches that.</template></p>
         <button v-if="hasCustomFields" @click="resetCardFields">Reset to default</button>
       </template>
     </div>
@@ -758,9 +758,25 @@ function setGlow(mode: 'ring' | 'glow') {
   editLook((l) => { const { glow: _, ...rest } = l; return mode === 'ring' ? { ...rest, glow: 'ring' } : rest; });
 }
 // A CANVAS NOTE (CANVAS-BRIEF.md D) is a block even when EMPTY: it is where you type.
-const richBlocks = (rec: RecordRow) => shownFields(rec.table_id)
-  .filter((f) => f.type === 'rich_text' && (isCanvasNote(f) || !isEmptyRichText(rec.data[f.key])))
-  .map((f) => ({ id: f.id, name: f.name, value: rec.data[f.key], note: isCanvasNote(f), key: f.key }));
+// A NOTE THAT NAMES ITS RECORD (contract/labels.ts — a rich text primary field) is the
+// card's first block whatever the canvas shows, and `bare`: the card draws it straight
+// under the table strip, with no title row — the title would be its first line again.
+// Not on a comparing table: the compare button lives in the title row.
+const primaryNote = (tableId: string) => {
+  const key = labelKeys.value.get(tableId);
+  const f = key ? fieldsOf(store.state, tableId).find((x) => x.key === key) : undefined;
+  return f?.type === 'rich_text' ? f : undefined;
+};
+const richBlocks = (rec: RecordRow) => {
+  const named = primaryNote(rec.table_id);
+  const shown = shownFields(rec.table_id).filter((f) => f.id !== named?.id);
+  const bare = !!named && !derived.cardVerdict(rec.id);
+  return (named ? [named, ...shown] : shown)
+    .filter((f) => f.type === 'rich_text' && (isCanvasNote(f) || !isEmptyRichText(rec.data[f.key])))
+    .map((f) => ({ id: f.id, name: f.name, value: rec.data[f.key], note: isCanvasNote(f), key: f.key, bare: bare && f.id === named!.id }));
+};
+/** Does this card draw NO title row? Its naming note is on it, and it is not folded (a folded card is only its title). */
+const untitled = (c: { rich: Array<{ bare?: boolean }>; collapsed: boolean }) => !c.collapsed && !!c.rich[0]?.bare;
 
 function shownFields(tableId: string): FieldRow[] {
   const all = fieldsOf(store.state, tableId);
@@ -848,7 +864,7 @@ function cardDataOf(rec: RecordRow, p?: PlacementRow) {
     collapsed: p?.collapsed ?? false,
     // No width of its own: as wide as its name (cardLayout.ts) — resolved HERE, once, so the
     // card, the arrows and the box selection all use the same number.
-    x: p?.x ?? 0, y: p?.y ?? 0, w: p?.w ?? defaultCardWidth(title, textWidth), h: p?.h ?? null, z: p?.z ?? 0,
+    x: p?.x ?? 0, y: p?.y ?? 0, w: p?.w ?? defaultCardWidth(primary?.type === 'rich_text' ? '' : title, textWidth), h: p?.h ?? null, z: p?.z ?? 0,
     stacked: false, stale: false,
   };
 }
@@ -913,7 +929,7 @@ const stackLayouts = computed(() => {
     // Heights at the STACK's card width: a title wraps to the width it is drawn at.
     const cardW = stackCardWidth({ w: live?.w !== undefined ? live.w : st.w }, inStack.map((c) => c.w));
     const members = inStack.map((c) => ({ recordId: c.recordId, w: c.w,
-      h: effectiveHeight(c.h, lineCount(c.rows), c.collapsed, c.rich.length, titleLinesOf(c.title, cardW, c.verdict).length) }));
+      h: effectiveHeight(c.h, lineCount(c.rows), c.collapsed, c.rich.length, untitled(c) ? 0 : titleLinesOf(c.title, cardW, c.verdict).length) }));
     m.set(st.id, stackLayout({ x: live?.x ?? st.x, y: live?.y ?? st.y, w: live?.w !== undefined ? live.w : st.w, collapsed: st.collapsed, name: st.name }, members));
   }
   return m;
@@ -958,7 +974,7 @@ function titleLinesOf(title: string, w: number, verdict: unknown): string[] {
 }
 const cards = computed(() => {
   const up = new Set([...lifted.value, comparing.value?.ownerId, comparing.value?.targetId].filter(Boolean));
-  return placedCards.value.map((c) => ({ ...c, titleLines: titleLinesOf(c.title, c.w, c.verdict), examined: up.has(c.recordId), held: inHand(c.recordId) }));
+  return placedCards.value.map((c) => ({ ...c, titleLines: untitled(c) ? [] : titleLinesOf(c.title, c.w, c.verdict), examined: up.has(c.recordId), held: inHand(c.recordId) }));
 });
 const placedCards = computed(() => {
   const dragging = drag.draggingIds.value;
@@ -2379,8 +2395,9 @@ function placeMany(records: RecordRow[], clientX: number, clientY: number, optio
       continue;
     }
     const title = labelFrom(rec.data, labelKeys.value.get(rec.table_id), '');
-    const h = effectiveHeight(null, lineCount(cardRows(rec)), false, richBlocks(rec).length,
-      titleLinesOf(title, defaultCardWidth(title, textWidth), derived.cardVerdict(rec.id)).length);
+    const blocks = richBlocks(rec);
+    const h = effectiveHeight(null, lineCount(cardRows(rec)), false, blocks.length,
+      blocks[0]?.bare ? 0 : titleLinesOf(title, defaultCardWidth(title, textWidth), derived.cardVerdict(rec.id)).length);
     store.mutate({
       type: 'placement.add', id: crypto.randomUUID(), canvasId: props.canvasId, recordId: rec.id,
       x: Math.round(at.x + col * (CARD_W + DROP_GAP)), y: Math.round(y), w: null, h: null, z: ++z,
@@ -2605,7 +2622,7 @@ const compareView = computed(() => {
   if (!ownerRec || !targetRec || !result) return null;
   const lifted = (rec: RecordRow) => {
     const card = cards.value.find((x) => x.recordId === rec.id) ?? cardDataOf(rec);
-    return { ...card, w: EXAMINE_W, titleLines: titleLinesOf(card.title, EXAMINE_W, card.verdict), examined: false, collapsed: false };
+    return { ...card, w: EXAMINE_W, titleLines: card.rich[0]?.bare ? [] : titleLinesOf(card.title, EXAMINE_W, card.verdict), examined: false, collapsed: false };
   };
   return { key: `${c.ownerId}|${c.targetId}`, owner: lifted(ownerRec), target: lifted(targetRec),
     rows: compareRows(result, (id) => store.state.fields.get(id)?.name ?? '?') };

@@ -529,7 +529,7 @@ import {
   applyView, quickSearch, ViewConfig, EMPTY_VIEW,
   orderFields, moveColumn, MIN_COL_W, MAX_COL_W,
 } from '../../contract/views';
-import { LABEL_TYPES } from '../../contract/labels';
+import { PRIMARY_TYPES } from '../../contract/labels';
 import CellEditor from './CellEditor.vue';
 import LinkPicker from './LinkPicker.vue';
 import JunctionEditor from './JunctionEditor.vue';
@@ -646,7 +646,7 @@ function summarise(raw: unknown): string {
    view's order (hidden ones keep their place); `shown` drops the hidden ones —
    except the primary, which a view may not hide (a config written before that rule
    is simply overridden). */
-const primaryId = computed(() => allFields.value.find((f) => LABEL_TYPES.has(f.type))?.id);
+const primaryId = computed(() => allFields.value.find((f) => PRIMARY_TYPES.has(f.type))?.id);
 const columns = computed(() => orderFields(allFields.value, config.value.order, primaryId.value));
 const isShown = (id: string) => id === primaryId.value || !config.value.hidden.includes(id);
 const shown = computed(() => columns.value.filter((f) => isShown(f.id)));

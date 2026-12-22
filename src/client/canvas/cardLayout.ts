@@ -31,7 +31,8 @@ export const CARD_TITLE_LINE_H = 17;
 export const CARD_TITLE_MAX_LINES = 8;   // a safety cap; the last line ends in "…"
 /** Room kept at the end of a title's FIRST line for the compare button (B4) — the same on every card of a comparing table, so a verdict changing never re-wraps a title. */
 export const CARD_COMPARE_SLOT = 78;
-export const titleHeight = (lines: number) => CARD_TITLE_H + (Math.max(1, lines) - 1) * CARD_TITLE_LINE_H;
+/** ZERO lines is a card with NO title row: a note that names its record is the card's body, and a title would say its first line twice (CanvasView `bare`). */
+export const titleHeight = (lines: number) => (lines <= 0 ? 0 : CARD_TITLE_H + (lines - 1) * CARD_TITLE_LINE_H);
 export const CARD_TITLE_PX = 13;   // its font size — a notch above the rows' 12px, so the name reads first
 export const CARD_TEXT_PX = 12;    // the rows
 export const CARD_ROW_H = 18;      // one "key  value" line

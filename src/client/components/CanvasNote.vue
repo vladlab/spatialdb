@@ -20,10 +20,10 @@
   last save wins (the owner accepted that for notes).
 -->
 <template>
-  <div class="cn" :class="{ editing: live, tray: mode === 'tray' }" @pointerdown="onPointerDown" @click="onClick"
+  <div class="cn" :class="{ editing: live, tray: mode === 'tray', bare }" @pointerdown="onPointerDown" @click="onClick"
        @keydown="live ? onKey($event) : undefined" @wheel="live && $event.stopPropagation()" @dblclick="live && $event.stopPropagation()">
     <div class="cn-label">
-      <span class="cn-name">{{ name }}</span>
+      <span v-if="!bare" class="cn-name">{{ name }}</span>
       <span class="cn-state" :class="state" aria-live="polite">{{ STATE_WORDS[state] }}</span>
     </div>
     <div class="cn-body">
@@ -49,7 +49,10 @@ const props = withDefaults(defineProps<{
   editing?: boolean;
   /** The card is selected (alone): only then does a click type here — the first click on a card selects it. Read at the PRESS. */
   armed?: boolean;
-}>(), { mode: 'card', editing: false, armed: false });
+  /** This note NAMES its record (contract/labels.ts): on the card it is drawn alone — no field name over it, and
+      the saving words in the block's bottom corner, over the note, so the text starts right under the table strip. */
+  bare?: boolean;
+}>(), { mode: 'card', editing: false, armed: false, bare: false });
 /** `done`: the caret left (Esc, a click away) — the card stops editing. `start`: a click asked to type here. */
 const emit = defineEmits<{ done: []; start: [] }>();
 
@@ -197,6 +200,11 @@ defineExpose({ flush });
 /* Its room is kept even empty: nothing moves when it appears. */
 .cn-state { flex: none; min-width: 9em; text-align: right; text-transform: none; letter-spacing: 0; font-style: italic; }
 .cn-state.elsewhere { color: var(--warning); font-style: normal; }
+.cn.bare { position: relative; }
+.cn.bare .cn-label { position: absolute; right: 0; bottom: 0; z-index: 1; pointer-events: none; }
+.cn.bare .cn-state { min-width: 0; padding: 0 4px; border-radius: 3px; background: var(--card-bg); }
+.cn.bare .cn-state.idle { display: none; }
+.cn.bare .cn-body { border-top: none; padding-top: 0; }
 .cn-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; border-top: 1px solid var(--card-border); padding: 3px 2px 0; font-size: 12px; cursor: text; }
 .tray .cn-body { min-height: 80px; max-height: 320px; border: 1px solid var(--border-main); border-radius: 6px; padding: 6px 8px; background: var(--bg-app); }
 .cn-empty { color: var(--text-faint); font-style: italic; }

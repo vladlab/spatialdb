@@ -37,6 +37,8 @@
       </svg>
     </div>
     <header class="card-head" :style="{ background: tableColor, color: textOn(tableColor), '--table-color': tableColor }">
+      <!-- A card with NO title row (a note names this record — `bare`) keeps its fold here. -->
+      <button v-if="bare && !examine" class="card-fold in-head" title="Fold" @pointerdown.stop @dblclick.stop @click.stop="$emit('fold', recordId)">▾</button>
       <span class="card-table">{{ tableName }}</span>
       <!-- IN THE HAND (client/hand.ts): this record has a stub in the strip along the bottom. -->
       <span v-if="held" class="card-held" title="In your hand (H takes it out)">◆</span>
@@ -54,7 +56,7 @@
       >×</button>
     </header>
 
-    <div class="card-title">
+    <div v-if="!bare" class="card-title">
       <button v-if="!examine" class="card-fold" :title="collapsed ? 'Unfold' : 'Fold'"
               @pointerdown.stop @dblclick.stop @click.stop="$emit('fold', recordId)">{{ collapsed ? '▸' : '▾' }}</button>
       <!-- THE TITLE, as the lines cardLayout.ts `wrapTitle` broke it into — each drawn
@@ -128,13 +130,13 @@
            Read-only here — a note is written in the record tray. The wheel scrolls a
            note only on a SELECTED card; otherwise it would swallow every pan that
            happened to pass over one. -->
-      <div v-for="b in rich ?? []" :key="b.id" class="card-rich" :class="{ note: b.note }">
+      <div v-for="b in rich ?? []" :key="b.id" class="card-rich" :class="{ note: b.note, bare: b.bare }">
         <!-- A CANVAS NOTE (CANVAS-BRIEF.md D): typed in right here, its checkboxes ticked
              with one click — CanvasNote.vue does all of it; the canvas says when to type. -->
-        <CanvasNote v-if="b.note && store && b.key" :store="store" :record-id="recordId" :field-key="b.key" :name="b.name" :value="b.value"
+        <CanvasNote v-if="b.note && store && b.key" :store="store" :record-id="recordId" :field-key="b.key" :name="b.name" :value="b.value" :bare="b.bare"
                     :editing="editingNote === b.id && !examine" :armed="selected && !examine" @start="$emit('edit-note', { recordId, fieldId: b.id })" @done="$emit('note-done', recordId)" />
         <template v-else>
-          <div class="card-rich-name">{{ b.name }}</div>
+          <div v-if="!b.bare" class="card-rich-name">{{ b.name }}</div>
           <div class="card-rich-body" @wheel="onRichWheel" @click.capture="noFollow">
             <RichTextView v-if="store" :store="store" :value="b.value" />
           </div>
@@ -262,7 +264,7 @@ const props = defineProps<{
   title: string;
   rows: CardRow[];
   /** Rich text fields that have a note, drawn as blocks under the rows. */
-  rich?: Array<{ id: string; name: string; value: unknown; note?: boolean; key?: string }>;
+  rich?: Array<{ id: string; name: string; value: unknown; note?: boolean; key?: string; /** This note NAMES the record: drawn with no label, and the card with no title row. */ bare?: boolean }>;
   /** The title's field, when it is one that can be typed in on the card, and its stored value. */
   titleEdit?: CardEditField | null;
   titleRaw?: unknown;
@@ -363,7 +365,9 @@ const emit = defineEmits<{
 
 /** On the canvas a list stops at CARD_MAX_LINES ("+N more"); examined, it is all there. */
 const maxLines = computed(() => (props.examine ? Infinity : CARD_MAX_LINES));
-const lines = computed(() => (props.titleLines?.length ? props.titleLines : [props.title ?? '']));
+/** No title row: the note that names this record is on the card (its first block), and the card is open. */
+const bare = computed(() => (!props.collapsed || !!props.examine) && !!props.rich?.[0]?.bare);
+const lines = computed(() => (bare.value ? [] : props.titleLines?.length ? props.titleLines : [props.title ?? '']));
 const style = computed(() => ({
   transform: `translate(${props.x}px, ${props.y}px)`,
   width: `${props.w ?? CARD_W}px`,
@@ -508,6 +512,9 @@ function onPointerDown(e: PointerEvent) {
 .card.stale { opacity: 0.55; border-style: dashed; }
 .card.stale:hover, .card.stale.selected { opacity: 0.9; }
 .card-fold { color: inherit; opacity: 0.7; font-size: 10px; width: 14px; }
+.card-fold.in-head { flex: none; margin: 0 2px 0 -4px; }
+.card-fold.in-head + .card-table { flex: 1; min-width: 0; }
+.card-rich.bare .card-rich-body { border-top: none; }
 .card-label.empty { color: var(--text-faint); font-weight: 400; font-style: italic; }
 
 .card-body {

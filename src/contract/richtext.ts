@@ -137,6 +137,20 @@ export function richTextToPlain(value: unknown): string {
   return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/**
+ * The first line of a document that has anything on it — what a record is CALLED when
+ * its table is named by a note (contract/labels.ts). Block by block, stopping at the
+ * first with text: a label is asked for on every pill, and a note can be long.
+ */
+export function richTextFirstLine(value: unknown): string {
+  if (!isDoc(value)) return '';
+  for (const block of value.content ?? []) {
+    const line = richTextToPlain({ type: 'doc', content: [block] }).split('\n').find((l) => l.trim() !== '');
+    if (line) return line.trim();
+  }
+  return '';
+}
+
 /** An editor that has been opened and left blank produces a doc with one empty paragraph. */
 export const isEmptyRichText = (value: unknown) => richTextToPlain(value) === '';
 

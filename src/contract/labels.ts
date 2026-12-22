@@ -25,13 +25,25 @@
  *  is no id to point at a deleted field. "Make this the primary field" is "move
  *  it first", which the schema could already express. It is also Airtable's rule,
  *  which is the model this app's owner already has in his head.
+ *
+ *  A NOTE CAN BE THE NAME (Dec 21 2026). Some tables hold things with no name to
+ *  type — a Notes table is only its note. A rich text field (a canvas note is one)
+ *  may be the primary field like any other: move it first. Its records are then
+ *  called by the note's FIRST LINE, computed here and never stored, so the name
+ *  follows the note as it is edited and nobody types a title to keep in step.
  */
 
 import { isSystemKey } from './systemFields.js';
+import { richTextFirstLine } from './richtext.js';
 
 /** Types whose value reads as a name. Links, checkboxes and sets do not. */
 export const LABEL_TYPES: ReadonlySet<string> =
   new Set(['text', 'long_text', 'number', 'date', 'select', 'file_path', 'dimensions']);
+
+/** Types that can be a table's PRIMARY field: the plain ones, and a note — named by its first line. */
+export const PRIMARY_TYPES: ReadonlySet<string> = new Set([...LABEL_TYPES, 'rich_text']);
+/** The longest a note's first line runs as a name; past it, "…". */
+export const NOTE_LABEL_MAX = 80;
 
 export interface LabelField { key: string; type: string; position: number; name: string }
 
@@ -48,7 +60,7 @@ export function compareFields(a: LabelField, b: LabelField): number {
 
 /** The key of a table's primary field, given that table's fields (any order). */
 export function primaryKeyOf(fields: LabelField[]): string | undefined {
-  return [...fields].sort(compareFields).find((f) => LABEL_TYPES.has(f.type))?.key;
+  return [...fields].sort(compareFields).find((f) => PRIMARY_TYPES.has(f.type))?.key;
 }
 
 /**
@@ -57,6 +69,11 @@ export function primaryKeyOf(fields: LabelField[]): string | undefined {
  */
 export function labelFrom(data: unknown, primaryKey: string | undefined, fallback: string): string {
   const v = primaryKey ? (data as Record<string, unknown> | null)?.[primaryKey] : undefined;
+  if (v !== null && typeof v === 'object') {
+    // A note: its first line. (No other primary type stores an object.)
+    const line = richTextFirstLine(v);
+    return line === '' ? fallback : line.length > NOTE_LABEL_MAX ? `${line.slice(0, NOTE_LABEL_MAX - 1).trimEnd()}…` : line;
+  }
   return v === undefined || v === null || v === '' ? fallback : String(v);
 }
 

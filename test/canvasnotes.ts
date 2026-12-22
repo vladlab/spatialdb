@@ -12,6 +12,7 @@
  *   N5  the tray: the same note, saving as you type there too
  */
 import { randomUUID } from 'node:crypto';
+import { cardHeight } from '../src/client/canvas/cardLayout.js';
 import { mountApp, sleep } from './uiHarness.js';
 import { toggleTask } from '../src/contract/richtext.js';
 
@@ -136,6 +137,35 @@ async function main() {
     const made = await untilDb(`select id, type, options from fields where table_id = '${tDel}' and name = 'cnote'`, (r) => r.length === 1, 5000);
     check('one made with the form is recorded as a canvas note', made[0]?.type === 'rich_text' && made[0]?.options?.canvasNote === true, JSON.stringify(made));
     check('…and is listed as one', await until(() => typeOf(made[0].id).exists() && typeOf(made[0].id).text() === 'canvas_note', 4000));
+
+    console.log('\nN7. A note that NAMES its record (a table with no name field)');
+    const tNotes = randomUUID(), fNote = randomUUID(), fAbout = randomUUID(), nA = randomUUID(), nB = randomUUID();
+    const made7 = await post([
+      { type: 'table.create', id: tNotes, name: 'Notes' },
+      { type: 'field.create', id: fNote, tableId: tNotes, name: 'Note', key: 'note', fieldType: 'rich_text', options: { canvasNote: true } }, pos(fNote, 0),
+      { type: 'field.create', id: fAbout, tableId: tNotes, name: 'About', key: 'about', fieldType: 'link', options: { target_table_id: tDel } }, pos(fAbout, 1),
+      { type: 'record.create', id: nA, tableId: tNotes, data: { note: doc({ type: 'paragraph' }, p('Fix the slate'), p('second line')) } },
+      { type: 'record.create', id: nB, tableId: tNotes, data: {} },
+      { type: 'link.add', id: randomUUID(), fieldId: fAbout, fromRecord: nA, toRecord: dA },
+      place(nA, 60, 400), place(nB, 500, 400),
+      { type: 'section.update', id: sec, tableIds: [tDel, tBoards, tNotes] },
+    ]);
+    check('fixture accepted', made7.status === 200, (await made7.text()).slice(0, 300));
+    const found = (await (await fetch(`${ui.API}/api/search?q=slate&tables=${tNotes}`)).json()) as { results: Array<{ label: string }> };
+    check('the server calls it by the note\'s first line with text', found.results[0]?.label === 'Fix the slate', JSON.stringify(found.results));
+    await nav.tableSettings(tNotes);
+    check('the note is the primary field (★)', await until(() => w.find(`.ts [data-field="${fNote}"] .star.on`).exists(), 5000));
+    await nav.openCanvas(board);
+    await until(() => !!cardOf(nA) && !!cardOf(nB), 8000);
+    check('its card has NO title row: the table strip, then the note', !cardOf(nA)!.find('.card-title').exists() && cardOf(nA)!.find('.card-head').text().includes('Notes') && cardOf(nA)!.find('.cn.bare').exists() && !cardOf(nA)!.find('.cn-name').exists(),
+      cardOf(nA)!.html().slice(0, 500));
+    check('…and is exactly that tall: the strip, its rows, the note — no title counted', (cardOf(nA)!.attributes('style') ?? '').includes(`height: ${cardHeight(cardOf(nA)!.findAll('.card-field').length, false, 1, 0)}px`), cardOf(nA)!.attributes('style'));
+    check('the pill to it elsewhere would read the same: its card\'s About row shows the deliverable', /Texted ProRes/.test(cardOf(nA)!.text()));
+    check('an EMPTY one is the same card, waiting to be typed in', !cardOf(nB)!.find('.card-title').exists() && cardOf(nB)!.find('.cn-empty').exists());
+    await cardOf(nA)!.find('.card-fold.in-head').trigger('click');
+    check('folded, it is its first line', await until(() => cardOf(nA)!.find('.card-title').exists() && cardOf(nA)!.find('.card-label').text() === 'Fix the slate', 4000), cardOf(nA)!.html().slice(0, 400));
+    await cardOf(nA)!.find('.card-title .card-fold').trigger('click');
+    check('…and unfolds to the note again', await until(() => !cardOf(nA)!.find('.card-title').exists() && cardOf(nA)!.find('.cn.bare').exists(), 4000));
   } finally {
     console.log(`\n${pass} passed, ${fail} failed\n`);
     await ui.close();

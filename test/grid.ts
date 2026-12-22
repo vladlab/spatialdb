@@ -25,7 +25,7 @@ import {
   shapeOptionError, splitTrack, structuredError, summarise, type AudioLayout as Layout,
 } from '../src/contract/shapes.js';
 import { compareConfigError, compareRecords, rulesFor, seedValues, suggestPairs, type ComparePair } from '../src/contract/compare.js';
-import { assetIdsIn, attachmentError, isEmptyRichText, richTextError, richTextToPlain } from '../src/contract/richtext.js';
+import { assetIdsIn, attachmentError, isEmptyRichText, richTextError, richTextFirstLine, richTextToPlain } from '../src/contract/richtext.js';
 import { compareFields, labelFrom, primaryKeyOf } from '../src/contract/labels.js';
 import { emptyState, ingestPage, recordsOf, viewsOf } from '../src/client/state.js';
 import { createStore } from '../src/client/store.js';
@@ -152,6 +152,12 @@ function pure() {
   const lf = (key: string, type: string, position: number, name = key) => ({ key, type, position, name });
   check('the primary field is the first by position…',
     primaryKeyOf([lf('path', 'file_path', 2), lf('title', 'text', 1)]) === 'title');
+  const noteDoc = { type: 'doc', content: [{ type: 'paragraph' }, { type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Fix the slate' }] }] }] }, { type: 'paragraph', content: [{ type: 'text', text: 'later' }] }] };
+  check('a NOTE can be the primary field — first by position, like any other',
+    primaryKeyOf([lf('note', 'rich_text', 0), lf('title', 'text', 1)]) === 'note' && primaryKeyOf([lf('title', 'text', 0), lf('note', 'rich_text', 1)]) === 'title');
+  check('…and names its record by its first line that has text', labelFrom({ note: noteDoc }, 'note', 'x') === 'Fix the slate' && richTextFirstLine(noteDoc) === 'Fix the slate');
+  check('…an empty note falls back; a very long first line is cut with …', labelFrom({ note: { type: 'doc', content: [{ type: 'paragraph' }] } }, 'note', 'x') === 'x'
+    && labelFrom({ note: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a'.repeat(200) }] }] } }, 'note', 'x') === 'a'.repeat(79) + '…');
   check('…that holds a plain value: links, checkboxes and sets are skipped',
     primaryKeyOf([lf('src', 'link', 0), lf('ok', 'checkbox', 1), lf('tags', 'multi_select', 2), lf('n', 'number', 3)]) === 'n');
   check('it does NOT favour a field called "name" — position is the whole rule',
