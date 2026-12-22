@@ -491,7 +491,9 @@ import { CanvasConfig, pillArrowsFor, stackContextFilters, attachLook, cardField
 import { legendOf, paintsOf, type ColorRule, type Paints } from '../../contract/colorRules';
 import ColorRules from './ColorRules.vue';
 import { timelineStrip } from '../../contract/timelineStrip';
-import { CARD_COMPARE_SLOT, CARD_STRIP_LANES, CARD_W, defaultCardWidth, effectiveHeight, fitCardWidth, lineCount, linkHandleAt, pillPortY, visibleRows, wrapTitle } from '../canvas/cardLayout';
+import { Waveform } from '../../contract/waveform';
+import { audioLayoutOf } from '../tools/fileDrop';
+import { CARD_COMPARE_SLOT, CARD_STRIP_LANES, CARD_W, defaultCardWidth, effectiveHeight, fitCardWidth, lineCount, linkHandleAt, pillPortY, visibleRows, waveCardRows, wrapTitle } from '../canvas/cardLayout';
 import { pillArrowChoices, pillArrows, pillTableOf } from '../../contract/pillArrows';
 import { inHand, lifted, putAllDown, toggleHeld } from '../hand';
 import CompareExamine from './CompareExamine.vue';
@@ -662,6 +664,10 @@ function rowFor(rec: RecordRow, f: FieldRow): CardRow {
     // one for "+N more" — the rows the card's height arithmetic counts (cardLayout `rowLines`).
     const ts = shape === 'timeline_audio' ? timelineStrip(v, CARD_STRIP_LANES) : null;
     if (ts) return { id: f.id, name: f.name, text: summarise(shape, v), timeline: v, stripLines: 2 + ts.lanes.length + (ts.hidden ? 1 : 0) };
+    // A WAVEFORM is drawn too: its name and summary on one row, then its lanes in whole
+    // card rows (cardLayout `waveCardRows`), named by the record's audio layout.
+    const wf = shape === 'waveform' ? Waveform.safeParse(v).data : undefined;
+    if (wf && wf.channels.length) return { id: f.id, name: f.name, text: summarise(shape, v), wave: v, waveLayout: audioLayoutOf(store, rec.id), stripLines: 1 + waveCardRows(wf.channels.length) };
     return { id: f.id, name: f.name, text: summarise(shape, v), strip: shape === 'video_layout' ? v : undefined };
   }
   if (f.type === 'attachment') {

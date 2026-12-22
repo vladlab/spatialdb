@@ -57,7 +57,7 @@ pub fn version(bin: &Path) -> Option<String> {
     Some(first.split_whitespace().nth(2).unwrap_or(&first).to_string())
 }
 
-fn run_ffprobe(path: &str) -> Result<Value, String> {
+pub(super) fn run_ffprobe(path: &str) -> Result<Value, String> {
     let bin = ffprobe_path().ok_or("ffprobe was not found on this machine (not bundled, not on PATH, not in /opt/homebrew/bin or /usr/local/bin)")?;
     let out = Command::new(bin)
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-i"])

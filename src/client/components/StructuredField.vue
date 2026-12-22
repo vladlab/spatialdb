@@ -12,6 +12,9 @@
     timeline_audio TimelineAudioView — READ-ONLY, and the one shape with no "edit
                    as JSON" either: Resolve is the source of truth (RESOLVE-BRIEF.md
                    R1.3). Change the timeline, then ingest it again.
+    waveform       WaveformView — READ-ONLY, the desktop's (contract/waveform.ts). Its
+                   bar carries the ▶ that draws it: the one place a waveform is asked
+                   for, on the field it lands in. No "edit as JSON": digits nobody types.
     json           the raw editor below.
 
   Every OTHER shape also has "edit as JSON", behind a toggle: the escape hatch for fixing
@@ -33,6 +36,11 @@
       <span class="sf-summary" :class="{ empty: value === undefined }">{{ summary || 'empty' }}</span>
       <span class="sf-spacer" />
       <span v-if="shape === 'timeline_audio'" class="sf-note" :title="taTitle">{{ taNote }}</span>
+      <template v-else-if="shape === 'waveform'">
+        <span v-if="waveJob" class="sf-note">{{ waveJob }}</span>
+        <button v-else-if="waveRun !== null" class="sf-toggle run-wave" :title="waveTitle" @click="runManualStep(store, recordId, waveRun)">▶ {{ value === undefined ? 'draw' : 'draw again' }}</button>
+        <span v-else class="sf-note" :title="waveTitle">{{ waveNote }}</span>
+      </template>
       <button v-else-if="!raw" class="sf-toggle edit-json" @click="openRaw">{{ shape === 'json' ? (value === undefined ? 'add…' : 'edit…') : 'edit as JSON…' }}</button>
     </div>
 
@@ -49,6 +57,8 @@
                         @set="(v) => $emit('set', field.key, v)" />
         <TimelineAudioView v-else-if="shape === 'timeline_audio' && value !== undefined" :store="store" :record-id="recordId" :value="value" />
         <p v-else-if="shape === 'timeline_audio'" class="sf-empty">Nothing read yet — right-click the record → Ingest info from Resolve…</p>
+        <WaveformView v-else-if="shape === 'waveform' && value !== undefined" :value="value" :layout="waveLayout" :stale="waveStale" />
+        <p v-else-if="shape === 'waveform'" class="sf-empty">{{ waveRun !== null ? 'Not drawn yet — ▶ draw reads all of the file\'s audio, so it only runs when asked.' : waveNote }}</p>
       </template>
 
       <div v-if="raw" class="sf-raw">
@@ -78,6 +88,11 @@ import VideoLayoutEditor from './VideoLayoutEditor.vue';
 import ReportEditor from './ReportEditor.vue';
 import CalendarEditor from './CalendarEditor.vue';
 import TimelineAudioView from './TimelineAudioView.vue';
+import WaveformView from './WaveformView.vue';
+import { Waveform, waveIsStale } from '../../contract/waveform';
+import { audioLayoutOf, manifestStatOf, runManualStep, waveformStep, waveformUnavailable } from '../tools/fileDrop';
+import { hashJobs } from '../tools/hashJobs';
+import { isDesktop } from '../desktop';
 import { recordTcBase } from '../tcBase';
 import { baseLabel } from '../../contract/timecode';
 
@@ -92,6 +107,26 @@ const summary = computed(() => summarise(shape.value, props.value));
 const taBase = computed(() => recordTcBase(props.store.state, props.recordId));
 const taNote = computed(() => `${taBase.value ? `lengths at ${baseLabel(taBase.value)}` : 'lengths in frames'} · set by the Resolve tool`);
 const taTitle = computed(() => `${taBase.value ? `Lengths count at ${baseLabel(taBase.value)}, the record's own frame rate.` : 'Lengths are in frames: the record has no frame rate for them to count at.'} Resolve is the source of truth — right-click the record → Ingest info from Resolve… to read the timeline again.`);
+
+/* A waveform's bar: the ▶ that draws it — in the desktop app, when a step of the
+   table's File drop recipe writes into THIS field and the record has a path — or
+   why there is none; while it is being read, how far along (the job line's count). */
+const waveRecord = computed(() => props.store.state.records.get(props.recordId));
+const waveStepIndex = computed(() => (shape.value === 'waveform' && waveRecord.value ? waveformStep(props.store, waveRecord.value.table_id, props.field.id) : null));
+const waveNote = computed(() => {
+  if (waveStepIndex.value === null) return 'no step writes here — add Waveform in ⚙ Table settings → Desktop tools';
+  if (!isDesktop()) return 'drawn from the desktop app';
+  return waveformUnavailable() ?? '';
+});
+const waveRun = computed(() => (waveStepIndex.value !== null && isDesktop() && !waveformUnavailable() ? waveStepIndex.value : null));
+const waveTitle = computed(() => waveNote.value || 'Read all of this file\'s audio and draw it: a column is its peak and its average level. It reads the whole file, so it runs only when asked — progress is in the sidebar footer.');
+const waveJob = computed(() => {
+  const j = hashJobs.find((x) => x.recordId === props.recordId && x.label === 'Waveform' && (x.state === 'running' || x.state === 'queued'));
+  if (!j) return '';
+  return j.state === 'queued' ? 'waiting its turn…' : j.total > 0 ? `reading… ${Math.min(100, Math.round((j.done / j.total) * 100))}%` : 'reading…';
+});
+const waveLayout = computed(() => (shape.value === 'waveform' ? audioLayoutOf(props.store, props.recordId) : null));
+const waveStale = computed(() => { const w = shape.value === 'waveform' ? Waveform.safeParse(props.value).data : undefined; return !!w && waveIsStale(w, manifestStatOf(props.store, props.recordId)); });
 
 const raw = ref(false);
 const draft = ref('');

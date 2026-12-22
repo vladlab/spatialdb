@@ -37,12 +37,12 @@ import type { FieldRow, RecordRow } from '../state';
 export type { Step };
 import { fieldsOf, linkKey, primaryKeys, recordsOf } from '../state';
 import { validateValue } from '../../contract/values';
-import { CHECKSUMS, analyzerOf, hashStep, isManual, resolveMap, stepApplies, stepsOf, type Recipe, type Step, type TablesTools } from '../../contract/tools';
+import { CHECKSUMS, MANUAL_ONLY, analyzerOf, hashStep, isManual, resolveMap, stepApplies, stepsOf, type Recipe, type Step, type TablesTools } from '../../contract/tools';
 import { compareFingerprints, fingerprintOf, formatModified, looksSame, type Comparison, type Fingerprint } from '../../contract/fingerprint';
-import { Manifest, formatBytes } from '../../contract/shapes';
+import { AudioLayout, Manifest, formatBytes } from '../../contract/shapes';
 import { runHash } from './hashJobs';
 import { ALIASES_KEY, lookup, rawSpelling, resolveRow, type VocabRow } from '../../contract/vocab';
-import { invoke, jobs, notice } from '../desktop';
+import { available, invoke, jobs, notice } from '../desktop';
 import { confirmDialog, askFull, type CompareTable } from '../dialogs';
 
 /** What src-tauri/src/tools/classify.rs returns per unit. */
@@ -588,7 +588,36 @@ export const pathKeyOf = (store: Store, tableId: string) => filesystemKey(store,
 export function manualSteps(store: Store, tableId: string): Array<{ index: number; step: Step; name: string }> {
   const recipe = recipeOf(store, tableId);
   if (!recipe) return [];
-  return recipe.steps.flatMap((step, index) => (isManual(step) && !step.analyzer.startsWith('hash-') && Object.keys(step.map).length ? [{ index, step, name: analyzerOf(step.analyzer)?.name ?? step.analyzer }] : []));
+  // Not the waveform's: its ▶ sits on the Waveform field itself (`waveformStep`).
+  return recipe.steps.flatMap((step, index) => (isManual(step) && !step.analyzer.startsWith('hash-') && step.analyzer !== 'waveform' && Object.keys(step.map).length ? [{ index, step, name: analyzerOf(step.analyzer)?.name ?? step.analyzer }] : []));
+}
+
+/**
+ * The recipe step that writes a waveform into THIS field — what the field's own
+ * ▶ in the record tray runs (`runManualStep`) — or null when no step does.
+ */
+export function waveformStep(store: Store, tableId: string, fieldId: string): number | null {
+  const i = recipeOf(store, tableId)?.steps.findIndex((s) => s.analyzer === 'waveform' && s.map.waveform === fieldId) ?? -1;
+  return i >= 0 ? i : null;
+}
+/** Why this desktop app cannot draw a waveform, or null: an older build, or no ffmpeg on the machine. */
+export function waveformUnavailable(): string | null {
+  const a = available.value?.analyzers;
+  if (!a || !('waveform' in a)) return 'this desktop app is older than the waveform tool — rebuild it (npm run desktop:install)';
+  return a.waveform === null ? 'ffmpeg was not found on this computer (ffprobe alone cannot decode audio)' : null;
+}
+/** The record's audio layout, as the ffprobe step of the table's recipe maps it — what names a waveform's lanes. */
+export function audioLayoutOf(store: Store, recordId: string): AudioLayout | null {
+  const record = store.state.records.get(recordId);
+  const probe = record && recipeOf(store, record.table_id)?.steps.find((s) => s.analyzer === 'ffprobe');
+  const key = probe ? resolveMap(probe, fieldsOf(store.state, record!.table_id)).get('audio_layout') : undefined;
+  return (key && AudioLayout.safeParse(record!.data[key]).data) || null;
+}
+/** The record's manifest `stat` (size, date, file count), for `waveIsStale`. */
+export function manifestStatOf(store: Store, recordId: string): { files: number; bytes: number; modified?: number } | null {
+  const record = store.state.records.get(recordId);
+  const key = record && filesystemKey(store, record.table_id, 'manifest');
+  return (key && Manifest.safeParse(record!.data[key]).data?.stat) || null;
 }
 
 /**
@@ -639,7 +668,13 @@ export async function runManualStep(store: Store, recordId: string, stepIndex: n
   jobs.set(recordId, { label: a?.program ?? label, manual: true });
   try {
     await loadVocabularyTables(store, { steps: [step] }, fields);
-    const r = await invoke<{ unit: Unit; outputs: Record<string, unknown> }>('analyze_path', { path, analyzer: step.analyzer });
+    // A waveform reads all of the file's audio: on the hash line (one long read at a
+    // time; progress and cancel in the sidebar footer), not straight to the shell.
+    const long = MANUAL_ONLY.has(step.analyzer);
+    if (long) { const why = waveformUnavailable(); if (why) { notice(`${label} — ${why}`, 'warn'); return; } }
+    const r = long
+      ? await runHash({ kind: 'path', path, analyzer: step.analyzer }, { recordId, name: path.split('/').pop() ?? path, total: 0, label }) as { unit: Unit; outputs: Record<string, unknown> }
+      : await invoke<{ unit: Unit; outputs: Record<string, unknown> }>('analyze_path', { path, analyzer: step.analyzer });
     if (!stepApplies(step, r.unit)) { notice(`${r.unit.name}: ${label} does not run on ${r.unit.media} ${r.unit.kind.replace('_', ' ')}s (the step's "runs on")`, 'warn'); return; }
     const { outputs, unknown, raws } = withVocabulary(step.analyzer, r.outputs, r.unit);
     const routed = routeLinks(outputs, raws, map, fields, vocabRowsOf(store), (id) => store.state.tables.get(id)?.name ?? 'the target table');

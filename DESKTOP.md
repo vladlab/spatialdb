@@ -77,6 +77,24 @@ API.md "Tools".
   that way, or one whose aliases say so, and tells you the spelling to add when none
   does (API.md "Vocabulary tables"). `Raw dump` keeps everything ffprobe said, as
   JSON, for a long-text field — single files only.
+- **Waveform** (Dec 21; `contract/waveform.ts`, `src-tauri/src/tools/waveform.rs`):
+  the broad fingerprint of a file's audio — "is there anything on this channel",
+  "does this look like a 5.1 in the right place", "does a track stop early". It is
+  DIGITS IN THE RECORD, not an image: per channel, 240 columns, each a peak and an
+  RMS level on one −60…0 dBFS scale (16 steps) shared by every channel. Nothing in
+  the asset store. To set it up: give the table a **structured field of the
+  Waveform shape**, then ⚙ Table settings → Desktop tools → add the **Waveform**
+  step and map its output to that field. It is ALWAYS "asked for": it reads every
+  audio sample of the file (never the video), so it runs only from the record —
+  **▶ draw** on the field's bar in the tray — on the same one-at-a-time line as the
+  checksums, with progress and cancel in the sidebar footer. The tray draws a lane a
+  channel, named and grouped by the record's Audio layout when that counts the same
+  channels (so a layout that says 5.1 over lanes that do not look like one is the
+  thing to notice); a card with the field shown draws the same lanes small; the
+  one-line summary says "8 channels, 2 end early". "copy as text" gives the same
+  picture in block characters for a report. Single files and channel sets; not an
+  IMF/DCP package yet (its audio is in track files the CPL orders). Needs `ffmpeg`
+  beside `ffprobe` (below).
 - **Show in folder**: a `⤴ show` button beside every `file_path` value in the record
   panel.
 - **Resolve timeline** (the second tool, Oct 26; RESOLVE-BRIEF.md): switch it on in
@@ -141,7 +159,10 @@ side with the shell faked. NOT verified: any of it against a real Resolve — se
 
 Every workstation needs `ffprobe`/`ffmpeg` on `PATH` (the host's own — nothing is
 bundled). Without them files are still added, with no probe data, and the app says
-so once at start.
+so once at start. `ffmpeg` itself is run by ONE thing, the waveform; it is looked
+for in `SPATIALDB_FFMPEG`, next to the app, next to the ffprobe in use, on `PATH`,
+then the usual install places. A Mac build that bundles only ffprobe draws no
+waveforms until that Mac has an ffmpeg (Homebrew's is found).
 
 ```bash
 # NixOS — from the repo

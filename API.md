@@ -346,7 +346,7 @@ its internal CA is a few lines.
 A `structured` field holds a JSON **object** whose SHAPE is named in the field's
 options: `field.create { fieldType: 'structured', options: { shape } }`.
 
-- `shape` must be one of **`manifest` · `audio_layout` · `video_layout` · `timeline_audio` · `json` · `report`** (the last only in a table of reports, below). An unknown name is a
+- `shape` must be one of **`manifest` · `audio_layout` · `video_layout` · `timeline_audio` · `waveform` · `json` · `report`** (the last only in a table of reports, below). An unknown name is a
   400 at field creation (not "generic JSON": a typo must not switch validation off —
   generic is spelled `json`). **A field's shape cannot be changed afterwards**; every
   stored value was validated against it.

@@ -173,6 +173,8 @@ fn tools_available() -> Available {
     analyzers.insert("ffprobe", ffprobe.as_deref().and_then(tools::probe::version));
     // python3's version when python3 and Resolve's scripting library are both here; Resolve itself is asked only when the tool runs.
     analyzers.insert("resolve", tools::resolve::available(&tools::resolve::Paths::from_env()));
+    // ffmpeg's version when there is one: the waveform decodes audio, which ffprobe cannot.
+    analyzers.insert("waveform", tools::waveform::ffmpeg_path().as_deref().and_then(tools::probe::version));
     Available {
         version: env!("CARGO_PKG_VERSION").to_string(),
         tools: vec!["file_drop", "reveal", "hash_progress", "allow_paths", "resolve"],
@@ -213,8 +215,9 @@ fn classify(allowed: State<Allowed>, paths: Vec<String>) -> Result<Vec<tools::cl
 /// named by id from the closed set in contract/tools.ts; the page picks which and
 /// in what order, the arguments are built here. Runs on a blocking thread — a hash
 /// of a large file takes minutes — and the page never waits on it. `job`: an id
-/// the page chose for a HASH, under which `hash-progress` events are emitted and
-/// `hash_cancel` is honoured; ignored for anything else.
+/// the page chose for a HASH or a WAVEFORM (the two long reads), under which
+/// `hash-progress` events are emitted and `hash_cancel` is honoured; ignored for
+/// anything else.
 #[tauri::command]
 async fn analyze(app: AppHandle, allowed: State<'_, Allowed>, jobs: State<'_, Jobs>, unit: tools::classify::Unit, analyzer: String, job: Option<u64>) -> Result<tools::probe::Probed, String> {
     allowed.check_unit(&unit)?;
@@ -236,6 +239,21 @@ async fn run_analyzer(app: AppHandle, jobs: &Jobs, unit: tools::classify::Unit, 
             let mut outputs = serde_json::Map::new();
             if let Some(hash) = h.hash { outputs.insert("hash".into(), serde_json::Value::String(hash)); }
             if !h.members.is_empty() { outputs.insert("member_hashes".into(), serde_json::to_value(&h.members).map_err(|e| e.to_string())?); }
+            Ok(tools::probe::Probed { outputs })
+        }
+        "waveform" => {
+            // The other long read (tools/waveform.rs): every audio sample, through ffmpeg.
+            // On the hash line's progress and cancel, counting the PCM bytes it hands over.
+            let plan = tools::waveform::plan(&unit)?;
+            let mut progress = match (job, flag) {
+                (Some(j), Some(f)) => Some(tools::hash::Progress::new(j, app, f, plan.pcm_bytes())),
+                _ => None,
+            };
+            let path = unit.path.clone();
+            let value = tools::waveform::run(&plan, &unit, &mut |n| match &mut progress { Some(p) => p.advance(&path, n), None => Ok(()) })?;
+            let mut outputs = serde_json::Map::new();
+            if let Some(v) = tools::waveform::ffmpeg_path().as_deref().and_then(tools::probe::version) { outputs.insert("waveform.version".into(), serde_json::Value::String(v)); }
+            outputs.insert("waveform".into(), value);
             Ok(tools::probe::Probed { outputs })
         }
         other => Err(format!("this desktop build has no analyzer called \"{other}\"")),

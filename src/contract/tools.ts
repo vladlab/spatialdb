@@ -77,7 +77,7 @@ export type Kind = (typeof KINDS)[number];
 
 export const OUTPUT_TYPES = [
   'text', 'number', 'date', 'checkbox', 'select', 'file_path', 'dimensions',
-  'structured:manifest', 'structured:audio_layout', 'structured:timeline_audio',
+  'structured:manifest', 'structured:audio_layout', 'structured:timeline_audio', 'structured:waveform',
   'link',
 ] as const;
 export type OutputType = (typeof OUTPUT_TYPES)[number];
@@ -94,6 +94,7 @@ const ACCEPTS: Record<OutputType, ReadonlyArray<{ type: string; shape?: string }
   'structured:manifest':     [{ type: 'structured', shape: 'manifest' }],
   'structured:audio_layout': [{ type: 'structured', shape: 'audio_layout' }],
   'structured:timeline_audio': [{ type: 'structured', shape: 'timeline_audio' }],
+  'structured:waveform':     [{ type: 'structured', shape: 'waveform' }],
   // A LINK output carries what identifies the rows to link — for the Resolve tool,
   // the clips' absolute paths, matched EXACTLY against the target table's path
   // column. The tool links rows that exist; it never creates one (as a vocabulary
@@ -296,8 +297,29 @@ const RESOLVE: Analyzer = {
   ],
 };
 
+/**
+ * The waveform (contract/waveform.ts): the broad fingerprint of a file's audio, as
+ * digits in a structured field — no image, no attachment. It reads EVERY audio
+ * sample (a skipped read would call a track with one pop on it silent), which off a
+ * NAS is the audio's whole size: under a minute for a feature's 5.1, but never
+ * free. So it is ALWAYS asked for from the record (`MANUAL_ONLY`: ▶ Waveform in the
+ * tray), whatever the step says, and it runs on the hash line — one long read at a
+ * time, with the footer's progress and cancel.
+ */
+const WAVEFORM: Analyzer = {
+  id: 'waveform', tool: 'file_drop', name: 'Waveform', program: 'ffmpeg',
+  how: 'ffmpeg decodes every audio stream of the file (video is never read); per channel, 240 columns of peak and RMS level on one dB scale — a channel set: each member in order. Only when asked for from the record',
+  defaultRunsOn: { media: ['video', 'audio'], kind: ['file', 'channel_set'] },
+  outputs: [
+    { key: 'waveform.version', name: 'ffmpeg version', type: 'text', note: 'provenance: which ffmpeg decoded the audio' },
+    { key: 'waveform',       name: 'Waveform',       type: 'structured:waveform', note: 'a structured field of the Waveform shape: per channel, peak and RMS level a column (−60…0 dBFS in 16 steps), drawn in the tray and on cards' },
+  ],
+};
+/** Analyzers that never run at a drop, whatever their step's `when` says: they read the whole file. */
+export const MANUAL_ONLY: ReadonlySet<string> = new Set(['waveform']);
+
 export const ANALYZERS: readonly Analyzer[] = [
-  FILESYSTEM, SEQUENCE, IMF, FFPROBE, RESOLVE,
+  FILESYSTEM, SEQUENCE, IMF, FFPROBE, WAVEFORM, RESOLVE,
   hashAnalyzer('xxh3', 'xxh3-64, fast, NOT cryptographic — a quick checksum; no quicker than md5 when the storage is what is slow'),
   hashAnalyzer('sha256', 'SHA-256 — slow on large files; for a checksum a client will verify'),
   hashAnalyzer('md5', 'MD5 — what a delivery\'s checksum request almost always means; slow on large files'),
@@ -438,7 +460,7 @@ export const stepsOf = (recipe: Recipe): Step[] => recipe.steps.filter((s) => !i
 /** The effective filter of a step. */
 export const runsOnOf = (step: Step): RunsOn => step.runs_on ?? analyzerOf(step.analyzer)?.defaultRunsOn ?? {};
 /** A step run by hand from the record, not at the drop. */
-export const isManual = (step: Step): boolean => step.when === 'manual';
+export const isManual = (step: Step): boolean => step.when === 'manual' || MANUAL_ONLY.has(step.analyzer);
 export const isHashStep = (step: Step): boolean => step.analyzer.startsWith('hash-');
 
 /** Does a step apply to a dropped thing? An absent list is no constraint. */

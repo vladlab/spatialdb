@@ -7,3 +7,4 @@ pub mod qt;
 pub mod resolve;
 pub mod reveal;
 pub mod timecode;
+pub mod waveform;

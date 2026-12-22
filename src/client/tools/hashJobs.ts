@@ -25,7 +25,7 @@ export interface HashJob {
   recordId: string | null;
   /** What to call it in the strip: the file's name. */
   name: string;
-  /** "Hash (xxh3)", "Hash (md5)". */
+  /** "Hash (xxh3)", "Hash (md5)", "Waveform". */
   label: string;
   state: JobState;
   done: number;
@@ -63,9 +63,11 @@ function listen() {
  * shell's `analyze` returns them). `total` is the bytes to read, for the bar
  * before the first progress event arrives.
  */
-export function runHash(req: Request, meta: { recordId: string | null; name: string; total: number; priority?: boolean }): Promise<Record<string, unknown>> {
+export function runHash(req: Request, meta: { recordId: string | null; name: string; total: number; priority?: boolean; label?: string }): Promise<Record<string, unknown>> {
   listen();
-  const raw: HashJob = { id: nextId++, recordId: meta.recordId, name: meta.name, label: `Hash (${req.analyzer.replace('hash-', '')})`,
+  // `label`: the line also carries the OTHER long read — a waveform (contract/tools.ts
+  // `MANUAL_ONLY`) — so that it and a hash never read the same NAS at once.
+  const raw: HashJob = { id: nextId++, recordId: meta.recordId, name: meta.name, label: meta.label ?? `Hash (${req.analyzer.replace('hash-', '')})`,
                          state: 'queued', done: 0, total: meta.total, priority: !!meta.priority };
   hashJobs.push(raw);
   // The REACTIVE object, not the raw one: the line sets `state` on it as the job

@@ -22,7 +22,10 @@ dropped) and signs it with the app. It must be STATIC — Homebrew's ffprobe lin
 against Homebrew's libraries and will not run on a Mac without them
 (`otool -L ffprobe` should list only /usr/lib and /System paths).
 
-Only ffprobe is used; the app never runs ffmpeg itself.
+ffprobe does everything but ONE thing: a waveform (tools/waveform.rs) decodes audio,
+which takes `ffmpeg`. That one is not bundled: it is found next to the app, next to
+the ffprobe in use, on PATH or in Homebrew's folder, and without it the Waveform
+step says so and nothing else changes.
 
 `tauri.bundle-ffprobe.conf.json` holds only the `externalBin` line, with no
 explanatory key: Tauri validates the merged config strictly and refuses anything

@@ -149,6 +149,13 @@ export function fitCardWidth(title: string, rows: RowWidth[], measure: (text: st
 export const CARD_MAX_LINES = 6;
 /** The most audio lanes a card's timeline strip draws; the rest are "+N more lanes". */
 export const CARD_STRIP_LANES = 8;
+/** A waveform on a card (WaveformView.vue `mini`): at most this many lanes, the rest "+N more channels"… */
+export const CARD_WAVE_LANES = 16;
+/** …each this tall — so three lanes fill two card rows, and a 5.1 is four rows, not six. */
+export const WAVE_LANE_PX = 12;
+/** The card rows a waveform of `channels` lanes takes UNDER its name line: whole rows, so `rowLines` can count them. */
+export const waveCardRows = (channels: number): number =>
+  Math.ceil((Math.min(channels, CARD_WAVE_LANES) * WAVE_LANE_PX) / CARD_ROW_H) + (channels > CARD_WAVE_LANES ? 1 : 0);
 export interface RowShape { lines?: string[]; stripLines?: number; /** EVERY line is drawn, no cap: a row whose pills draw arrows (contract/pillArrows.ts). */ all?: boolean }
 export function rowLines(row: RowShape): number {
   // A TIMELINE row (B3) says how tall its strip is, in rows: its name line, a line per

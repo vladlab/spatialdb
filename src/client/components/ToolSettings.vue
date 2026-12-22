@@ -62,8 +62,9 @@
             <button v-if="step.runs_on" class="plain mini" title="Back to this analyzer's default" @click="resetRunsOn(i)">default</button>
             <span class="ro-sep">·</span>
             <span class="ro-label">when</span>
-            <span class="chip when" :class="{ on: !isManual(step) }" title="At the drop, in order" @click="setWhen(i, 'drop')">dropped</span>
-            <span class="chip when" :class="{ on: isManual(step) }" title="Skipped at the drop; run from the record by hand (the ▶ in the record tray)" @click="setWhen(i, 'manual')">asked for</span>
+            <!-- An analyzer that reads the whole file (the waveform) is never run at a drop: one chip, nothing to choose. -->
+            <span v-if="!MANUAL_ONLY.has(step.analyzer)" class="chip when" :class="{ on: !isManual(step) }" title="At the drop, in order" @click="setWhen(i, 'drop')">dropped</span>
+            <span class="chip when" :class="{ on: isManual(step) }" :title="MANUAL_ONLY.has(step.analyzer) ? 'Only ever run from the record by hand (the ▶ on its field in the record tray): it reads the whole file' : 'Skipped at the drop; run from the record by hand (the ▶ in the record tray)'" @click="setWhen(i, 'manual')">asked for</span>
           </div>
 
           <div class="rows">
@@ -124,7 +125,7 @@ import type { Store } from '../store';
 import { fieldsOf } from '../state';
 import { useSchemaActions } from '../schemaActions';
 import { available, notice } from '../desktop';
-import { analyzersOf, HASHES_SUMMARY, KINDS, MEDIA, REQUIRED_BY_TOOL, TOOL_NAMES, analyzerOf, describe, fieldAccepts, isManual, pruneTools, runsOnOf, toolsProblem, type Kind, type Media, type Output, type Recipe, type Step, type TablesTools, type ToolId } from '../../contract/tools';
+import { analyzersOf, HASHES_SUMMARY, MANUAL_ONLY, KINDS, MEDIA, REQUIRED_BY_TOOL, TOOL_NAMES, analyzerOf, describe, fieldAccepts, isManual, pruneTools, runsOnOf, toolsProblem, type Kind, type Media, type Output, type Recipe, type Step, type TablesTools, type ToolId } from '../../contract/tools';
 
 const props = withDefaults(defineProps<{ store: Store; tableId: string; tool?: ToolId }>(), { tool: 'file_drop' });
 const HINTS: Record<ToolId, string> = {
@@ -182,7 +183,7 @@ function addField(i: number, out: Output) {
 }
 function move(i: number, d: number) { edit((r) => { const [s] = r.steps.splice(i, 1); r.steps.splice(i + d, 0, s); }); }
 function removeStep(i: number) { edit((r) => { r.steps.splice(i, 1); }); }
-function addStep() { if (!addId.value) return; edit((r) => { r.steps.push({ analyzer: addId.value, map: {} }); }); addId.value = ''; }
+function addStep() { if (!addId.value) return; edit((r) => { r.steps.push({ analyzer: addId.value, ...(MANUAL_ONLY.has(addId.value) ? { when: 'manual' as const } : {}), map: {} }); }); addId.value = ''; }
 
 // "Runs on" chips: a click MATERIALISES the analyzer's default into an explicit
 // runs_on, then toggles the one value — so the JSON shows what was meant. A list

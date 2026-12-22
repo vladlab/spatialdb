@@ -26,6 +26,7 @@
 import { z } from 'zod';
 import { VideoLayout, summariseVideoLayout } from './videoLayout.js';
 import { isTcLabel } from './timecode.js';
+import { Waveform, waveSummary } from './waveform.js';
 
 export const STRUCTURED_MAX_BYTES = 256 * 1024;
 export const MANIFEST_MAX_MEMBERS = 2000;
@@ -207,10 +208,10 @@ export function layoutFromTimeline(ta: TimelineAudio): { layout: AudioLayout; pr
 
 /* ── the registry ─────────────────────────────────────────────────────────── */
 
-export const SHAPES = ['manifest', 'audio_layout', 'video_layout', 'timeline_audio', 'json', 'report', 'calendar'] as const;
+export const SHAPES = ['manifest', 'audio_layout', 'video_layout', 'timeline_audio', 'waveform', 'json', 'report', 'calendar'] as const;
 export type Shape = (typeof SHAPES)[number];
 export const SHAPE_LABELS: Record<Shape, string> = {
-  manifest: 'File manifest', audio_layout: 'Audio layout', video_layout: 'Video layout', timeline_audio: 'Timeline audio', json: 'Generic JSON', report: 'Report definition', calendar: 'Calendar definition',
+  manifest: 'File manifest', audio_layout: 'Audio layout', video_layout: 'Video layout', timeline_audio: 'Timeline audio', waveform: 'Waveform', json: 'Generic JSON', report: 'Report definition', calendar: 'Calendar definition',
 };
 /**
  * 'report' is a shape only a table of REPORTS makes (sql/013), and 'calendar' one
@@ -220,7 +221,7 @@ export const SHAPE_LABELS: Record<Shape, string> = {
  * never here: a cycle through zod schemas evaluated at module load would be a TDZ
  * error the moment views.ts is imported first.
  */
-export const FIELD_FORM_SHAPES: readonly Shape[] = ['manifest', 'audio_layout', 'video_layout', 'timeline_audio', 'json'];
+export const FIELD_FORM_SHAPES: readonly Shape[] = ['manifest', 'audio_layout', 'video_layout', 'timeline_audio', 'waveform', 'json'];
 
 export const shapeOf = (f: { options?: Record<string, unknown> | null }): Shape | null =>
   (SHAPES as readonly string[]).includes(String(f.options?.shape)) ? (f.options!.shape as Shape) : null;
@@ -242,6 +243,7 @@ export function structuredError(key: string, shape: Shape | null, value: unknown
   if (shape === 'audio_layout') { const r = AudioLayout.safeParse(value); return r.success ? null : `'${key}' (audio layout) — ${first(r.error)}`; }
   if (shape === 'video_layout') { const r = VideoLayout.safeParse(value); return r.success ? null : `'${key}' (video layout) — ${first(r.error)}`; }
   if (shape === 'timeline_audio') { const r = TimelineAudio.safeParse(value); return r.success ? null : `'${key}' (timeline audio) — ${first(r.error)}`; }
+  if (shape === 'waveform') { const r = Waveform.safeParse(value); return r.success ? null : `'${key}' (waveform) — ${first(r.error)}`; }
   return null;                                                  // 'json' (an object is enough), or 'report' / 'calendar' (values.ts parses those)
 }
 
@@ -327,6 +329,8 @@ export function summarise(shape: Shape | null, value: unknown, detail = false): 
       return x.clips.length === 1 ? head : `${head} (${x.clips.length})`;
     }).join(' · ');
   }
+  // "8 channels, 2 end early" (contract/waveform.ts) — what the picture is FOR, in words.
+  if (shape === 'waveform') return waveSummary(value);
   if (shape === 'report') {
     // Structural, deliberately without the schema: "3 levels, 2 rollups". The
     // outline renderer shows the real thing; this is the grid cell.

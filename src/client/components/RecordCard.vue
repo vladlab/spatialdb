@@ -121,7 +121,9 @@
         <span v-else class="card-val" :class="{ empty: !r.text, derived: r.derived, broken: r.broken }"><VideoLayoutStrip v-if="r.strip !== undefined" mini :value="r.strip" />{{ r.text || '—' }}</span>
         <VerdictMark v-if="r.verdict" class="card-warn" :kind="r.verdict.ok ? 'ok' : 'warn'" :title="r.verdict.title" />
         <!-- A timeline's audio lanes, full card width under the row's name and summary. -->
-        <TimelineStrip v-if="r.stripLines" class="card-strip" mini :value="r.timeline" :max-lanes="CARD_STRIP_LANES" :width-px="(w ?? CARD_W) - 16" />
+        <TimelineStrip v-if="r.stripLines && r.wave === undefined" class="card-strip" mini :value="r.timeline" :max-lanes="CARD_STRIP_LANES" :width-px="(w ?? CARD_W) - 16" />
+        <!-- A waveform's lanes, the same way: full card width, in whole card rows. -->
+        <WaveformView v-if="r.stripLines && r.wave !== undefined" class="card-strip" mini :value="r.wave" :layout="r.waveLayout" />
       </div>
       <!-- NOTES: formatted, with their images, in a window of FIXED height that scrolls
            inside itself (cardLayout.ts says why it cannot be as tall as its content).
@@ -186,6 +188,7 @@ import { computed, defineAsyncComponent } from 'vue';
 import RecordPill from './RecordPill.vue';
 import VideoLayoutStrip from './VideoLayoutStrip.vue';
 import TimelineStrip from './TimelineStrip.vue';
+import WaveformView from './WaveformView.vue';
 import CanvasNote from './CanvasNote.vue';
 import CardValueEdit from './CardValueEdit.vue';
 import VerdictMark from './VerdictMark.vue';
@@ -226,6 +229,9 @@ export interface CardRow {
   lines?: string[];
   /** A TIMELINE'S AUDIO (B3): the value, drawn as a mini timeline under the row's name… */
   timeline?: unknown;
+  /** A WAVEFORM (contract/waveform.ts): the value, drawn as lanes under the row's name, and the layout that names them. */
+  wave?: unknown;
+  waveLayout?: { tracks: Array<{ channels: string[] }> } | null;
   /** …and how many card rows that takes (cardLayout.ts `rowLines`). */
   stripLines?: number;
   /** The linked records behind a link/backlink row, in `lines` (or `text`) order — draggable onto this canvas. */

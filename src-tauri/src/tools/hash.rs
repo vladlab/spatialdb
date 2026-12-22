@@ -42,7 +42,9 @@ impl Progress {
     pub fn new(job: u64, app: tauri::AppHandle, cancel: Arc<AtomicBool>, total: u64) -> Self {
         Progress { job, app, cancel, total, done: 0, last: Instant::now() - EVERY, last_bytes: 0 }
     }
-    fn advance(&mut self, path: &str, n: u64) -> Result<(), String> {
+    /// `n` more bytes are done: the cancel flag is checked, and an event goes out when one is due.
+    /// Public for the other long read on the same line — a waveform (lib.rs), which counts PCM bytes.
+    pub fn advance(&mut self, path: &str, n: u64) -> Result<(), String> {
         if self.cancel.load(Ordering::Relaxed) { return Err("cancelled".into()); }
         self.done += n;
         if self.last.elapsed() >= EVERY || self.done - self.last_bytes >= EVERY_BYTES || self.done >= self.total {
