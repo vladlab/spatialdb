@@ -162,10 +162,10 @@ async function main() {
     check('…and is exactly that tall: the strip, its rows, the note — no title counted', (cardOf(nA)!.attributes('style') ?? '').includes(`height: ${cardHeight(cardOf(nA)!.findAll('.card-field').length, false, 1, 0)}px`), cardOf(nA)!.attributes('style'));
     check('the pill to it elsewhere would read the same: its card\'s About row shows the deliverable', /Texted ProRes/.test(cardOf(nA)!.text()));
     check('an EMPTY one is the same card, waiting to be typed in', !cardOf(nB)!.find('.card-title').exists() && cardOf(nB)!.find('.cn-empty').exists());
-    await cardOf(nA)!.find('.card-fold.in-head').trigger('click');
-    check('folded, it is its first line', await until(() => cardOf(nA)!.find('.card-title').exists() && cardOf(nA)!.find('.card-label').text() === 'Fix the slate', 4000), cardOf(nA)!.html().slice(0, 400));
-    await cardOf(nA)!.find('.card-title .card-fold').trigger('click');
-    check('…and unfolds to the note again', await until(() => !cardOf(nA)!.find('.card-title').exists() && cardOf(nA)!.find('.cn.bare').exists(), 4000));
+    check('it has no fold arrow', !cardOf(nA)!.find('.card-fold').exists());
+    await post([{ type: 'placement.update', canvasId: board, recordId: nA, collapsed: true }]);
+    await sleep(400);
+    check('…and does not fold: a stored fold still draws the whole note', !cardOf(nA)!.classes('collapsed') && cardOf(nA)!.find('.cn.bare').exists() && !cardOf(nA)!.find('.card-title').exists());
   } finally {
     console.log(`\n${pass} passed, ${fail} failed\n`);
     await ui.close();

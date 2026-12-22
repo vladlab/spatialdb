@@ -367,10 +367,10 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
   primary field (★: "make primary", or drag it first in Table settings). Its records are
   called by the note's first line everywhere — pills, search, the hand, the tray's title.
   On the canvas such a card has NO title row: the table strip, then the note with no
-  field name over it; the fold arrow moves into the strip; "saving… / saved" sits in the
-  note's bottom-right corner, over the text. Folded, the card is its first line. New
+  field name over it; such a card does NOT fold (no arrow, no Tab, no menu item — his call,
+  Dec 21); "saving… / saved" sits in the note's bottom-right corner, over the text. New
   cards of it default to 240 wide rather than the width of the first line. Never seen:
-  any of it — the fold arrow in the strip, the saved words over the last line, the note
+  any of it — the saved words over the last line, the note
   starting flush under the strip. An EMPTY note is still called by a short id in pills.
 
 - **Pill arrows (Dec 15).** Right-click a card → "Fields on … cards…": a link or

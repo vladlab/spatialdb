@@ -363,7 +363,7 @@
         <!-- A note as a whole page, in a new browser tab (client/noteLinks.ts). -->
         <button v-for="nf in noteFields(store, menu.recordId!)" :key="nf.id" class="open-note" :data-field="nf.id"
                 @click="menuDo((m) => openNote(m.recordId!, nf.id))">Open “{{ nf.name }}” in a tab ↗</button>
-        <button @click="menuDo((m) => toggleFold(m.recordId!))">{{ isCollapsed(menu.recordId!) ? 'Unfold' : 'Fold' }} (Tab)</button>
+        <button v-if="!neverFolds(menu.recordId!)" @click="menuDo((m) => toggleFold(m.recordId!))">{{ isCollapsed(menu.recordId!) ? 'Unfold' : 'Fold' }} (Tab)</button>
         <button @click="menu = { ...menu, kind: 'fields' }">Fields on {{ tableNameOf(menu.recordId!) }} cards…</button>
         <!-- The easy way to set a canvas default: drop the Ep 101 card here, and point at it. -->
         <button v-if="isDefault(menu.recordId!)" class="unset-default" @click="menuDo((m) => removeDefault(m.recordId!))">Stop linking new records here to this</button>
@@ -775,7 +775,13 @@ const richBlocks = (rec: RecordRow) => {
     .filter((f) => f.type === 'rich_text' && (isCanvasNote(f) || !isEmptyRichText(rec.data[f.key])))
     .map((f) => ({ id: f.id, name: f.name, value: rec.data[f.key], note: isCanvasNote(f), key: f.key, bare: bare && f.id === named!.id }));
 };
-/** Does this card draw NO title row? Its naming note is on it, and it is not folded (a folded card is only its title). */
+/** A card that is its note does not FOLD (the owner, Dec 21 2026: "let's just not fold notes"): there is no title row
+    to fold down to or to hold the arrow. A fold stored before the note became the name is ignored, not erased. */
+const neverFolds = (recordId: string) => {
+  const rec = store.state.records.get(recordId);
+  return !!rec && !!primaryNote(rec.table_id) && !derived.cardVerdict(recordId);
+};
+/** Does this card draw NO title row? Its naming note is on it. */
 const untitled = (c: { rich: Array<{ bare?: boolean }>; collapsed: boolean }) => !c.collapsed && !!c.rich[0]?.bare;
 
 function shownFields(tableId: string): FieldRow[] {
@@ -861,7 +867,7 @@ function cardDataOf(rec: RecordRow, p?: PlacementRow) {
     // The compare button (CANVAS-BRIEF.md B4): null when this table compares nothing.
     verdict: derived.cardVerdict(rec.id),
     watermark: watermarkOf(rec, table?.card_icon),
-    collapsed: p?.collapsed ?? false,
+    collapsed: neverFolds(rec.id) ? false : p?.collapsed ?? false,
     // No width of its own: as wide as its name (cardLayout.ts) — resolved HERE, once, so the
     // card, the arrows and the box selection all use the same number.
     x: p?.x ?? 0, y: p?.y ?? 0, w: p?.w ?? defaultCardWidth(primary?.type === 'rich_text' ? '' : title, textWidth), h: p?.h ?? null, z: p?.z ?? 0,
@@ -2175,11 +2181,12 @@ function fit() {
 const placementOf = (recordId: string) => placements.value.find((p) => p.record_id === recordId);
 const isCollapsed = (recordId: string) => placementOf(recordId)?.collapsed === true;
 function toggleFold(recordId: string) {
+  if (neverFolds(recordId)) return;
   store.mutate({ type: 'placement.update', canvasId: props.canvasId, recordId, collapsed: !isCollapsed(recordId) });
 }
 /** Tab: fold every selected card, or — when all of them are folded already — open them. */
 function foldSelected() {
-  const ids = [...selected].filter((id) => placementOf(id));
+  const ids = [...selected].filter((id) => placementOf(id) && !neverFolds(id));
   if (!ids.length) return;
   const collapsed = ids.some((id) => !isCollapsed(id));
   // Same microtask, so the store files them as ONE undo step.

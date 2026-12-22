@@ -37,8 +37,6 @@
       </svg>
     </div>
     <header class="card-head" :style="{ background: tableColor, color: textOn(tableColor), '--table-color': tableColor }">
-      <!-- A card with NO title row (a note names this record — `bare`) keeps its fold here. -->
-      <button v-if="bare && !examine" class="card-fold in-head" title="Fold" @pointerdown.stop @dblclick.stop @click.stop="$emit('fold', recordId)">▾</button>
       <span class="card-table">{{ tableName }}</span>
       <!-- IN THE HAND (client/hand.ts): this record has a stub in the strip along the bottom. -->
       <span v-if="held" class="card-held" title="In your hand (H takes it out)">◆</span>
@@ -512,8 +510,6 @@ function onPointerDown(e: PointerEvent) {
 .card.stale { opacity: 0.55; border-style: dashed; }
 .card.stale:hover, .card.stale.selected { opacity: 0.9; }
 .card-fold { color: inherit; opacity: 0.7; font-size: 10px; width: 14px; }
-.card-fold.in-head { flex: none; margin: 0 2px 0 -4px; }
-.card-fold.in-head + .card-table { flex: 1; min-width: 0; }
 .card-rich.bare .card-rich-body { border-top: none; }
 .card-label.empty { color: var(--text-faint); font-weight: 400; font-style: italic; }
 
