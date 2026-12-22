@@ -301,7 +301,8 @@ to start with `AUTH_DISABLED=1` or without a `dist/`. See `DEPLOY.md`.
 
 `sql/011_auth.sql`, `src/server/auth.ts`, `test/auth.ts`. **Everything under `/api`
 needs a signed-in user** — reads, writes, the stream, uploaded files — except
-`/api/auth/login`, `/api/auth/me`, `/api/auth/logout` and `/api/health`. 401 =
+`/api/auth/login`, `/api/auth/helper`, `/api/auth/me`, `/api/auth/logout` and `/api/health`.
+A helper's two routes are the other exception: they need a HELPER's token, not a session ("Helpers and the Incoming tray", below). 401 =
 not signed in (`{ setup: true }` when nobody CAN sign in yet).
 
 | | |
@@ -339,6 +340,57 @@ is watching it. LAN or VPN (Tailscale/WireGuard). If it must be public, put an
 identity-aware proxy with 2FA in front and use the trusted-header seam. Over plain
 HTTP the password and session cross the network unencrypted — on NixOS, Caddy with
 its internal CA is a few lines.
+
+### Helpers and the Incoming tray (Dec 21)
+
+`src/contract/incoming.ts`, `sql/026_incoming.sql`, `test/incoming.ts`, HELPER-BRIEF.md.
+
+A browser cannot learn a dropped file's path. A **helper** is a small native window
+on a workstation: files dropped on it are read THERE (classify, ffprobe, a hash when
+asked) and what it found is pushed to the server, where it waits in that person's
+**Incoming tray** until they drop it onto a canvas, a grid or a record in the web
+app. Then the page does what a native file drop does (`client/tools/fileDrop.ts`).
+
+**Three rules.**
+
+1. **One direction.** The helper sends. No route, event or response body asks a
+   helper to do anything: its two routes answer `{ ok: true }` or `{ error }`.
+2. **An item is not a record.** Nothing here is a mutation: no log row, no undo, no
+   replay. An item becomes or updates a record only when a person drops it.
+3. **A helper token is not a login.** It lives in its own table, which
+   `authenticate()` never reads; it opens the two `/api/helper/*` routes for one
+   user and is a 401 everywhere else. `test/guard.ts` G2 sends it to every route
+   under every path spelling.
+
+| | who | |
+|---|---|---|
+| `POST /api/auth/helper` `{ email, password, host }` | open | The login's own checks and flood control. Answers `{ user: { name, email }, token }` and sets NO cookie. 403 for a viewer. The token (`sdh_…`) is shown this once; only its SHA-256 is stored. |
+| `POST /api/helper/incoming` `IncomingItem` | helper token | Add an item to the owner's tray, or REPLACE the one with the same `id` (sent once when classified, again when the details are in). 400 not an item; 409 the id is somebody else's, or the tray holds `INCOMING_MAX_ITEMS` (2000); 413 over 8 MB. A session is a 401 here. |
+| `POST /api/helper/progress` `{ id, progress }` | helper token | Move one item's bar. An item that is gone is not an error. |
+| `GET /api/incoming` | session | `{ items: IncomingRow[] }`: the caller's own, oldest first. |
+| `DELETE /api/incoming/:id` | session | It was dropped somewhere, or dismissed. Somebody else's is a 404. |
+| `DELETE /api/incoming` | session | Empty my tray. `{ removed }`. |
+| `GET /api/helpers` | session | `{ helpers: [{ id, host, createdAt, lastSeenAt }] }`: mine. Never a token. |
+| `DELETE /api/helpers/:id` | session | Revoke: the token stops at once; what it sent stays. |
+
+**An item** (`IncomingItem`): `id` (the helper's), `kind: "file"`, `unit` (the
+classifier's unit, exactly what the desktop client's `classify` returns), `outputs`
+(analyzer id → raw outputs, for analyzers that run a program: `ffprobe`), `errors`
+(analyzer id → sentence), `progress` (`{ label, fraction }`, `fraction` null when it
+cannot be measured; the whole thing **null when the item is finished** and may be
+dropped), `host`, `helper` (its version). Read back with `createdAt`.
+
+The helper knows no table: the recipe, the vocabulary and the field mapping are
+applied by the page at the drop.
+
+**On the stream**, a tray change is `{ kind: "incoming", op: "put", item }`,
+`{ …, op: "progress", id, progress }` or `{ …, op: "remove", ids }`. It has no
+`seq`, is never replayed, and is delivered ONLY to the streams of the tray's owner.
+A client reads `GET /api/incoming` when it connects (`store.onIncoming` hands the
+events on; the store itself ignores them).
+
+Items nobody places or dismisses for `INCOMING_DAYS` (7) are cleared, at startup and
+hourly. A helper whose owner is disabled or made a viewer is refused.
 
 ### `structured` values: shapes, manifests, audio and video layouts
 
@@ -1394,6 +1446,8 @@ divergence this format replaced.
 
 **Client rules, in order:**
 
+0. **`kind: "incoming"` is not a log row** (the Incoming tray, above): it has no
+   `seq` and the rules below do not apply to it.
 1. **Drop `event.seq <= yourWatermark`.** Every event carries its own `seq`, so
    this alone protects you from double-applying, independent of step 2.
 2. **Then skip `event.clientId === yourClientId`** — your own echo, already

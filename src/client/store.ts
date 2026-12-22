@@ -50,6 +50,7 @@
 import { reactive, ref, computed } from 'vue';
 import type { Mutation } from '../contract/mutations.js';
 import { StreamEvent } from '../contract/events.js';
+import type { IncomingEvent } from '../contract/incoming.js';
 import {
   applyMutation, clearState, emptyState, foldSystemFields, ingestCanvases, ingestPage,
   ingestSchema, ingestScene, linkKey, touchedBy, type RecordRow, type SectionRow, type State,
@@ -174,6 +175,13 @@ export function createStore(opts: StoreOptions = {}) {
    */
   const errorListeners = new Set<(line: string) => void>();
   function onError(fn: (line: string) => void): () => void { errorListeners.add(fn); return () => errorListeners.delete(fn); }
+  /**
+   * The Incoming tray's events (contract/incoming.ts) arrive on the same stream as
+   * mutations but are none of the store's business: they are not log rows, carry no
+   * `seq`, and change no record. They are handed to whoever listens (the tray).
+   */
+  const incomingListeners = new Set<(event: IncomingEvent) => void>();
+  function onIncoming(fn: (event: IncomingEvent) => void): () => void { incomingListeners.add(fn); return () => incomingListeners.delete(fn); }
   const tell = (line: string) => { for (const fn of errorListeners) { try { fn(line); } catch { /* a listener's problem */ } } };
 
   function fail(line: string) {
@@ -793,6 +801,10 @@ export function createStore(opts: StoreOptions = {}) {
       void resync();
       return;
     }
+    if (event.kind === 'incoming') {
+      for (const fn of incomingListeners) fn(event);
+      return;
+    }
 
     if (event.seq <= lastSeq.value) return;                 // guard 1: already applied
 
@@ -1076,7 +1088,7 @@ export function createStore(opts: StoreOptions = {}) {
     farLabels,
     streamState,
     errors,
-    fail, onError,
+    fail, onError, onIncoming,
     eventLog,
 
     mutate,

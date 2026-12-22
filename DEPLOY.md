@@ -310,7 +310,8 @@ What Caddy does by default, and the app relies on: it passes the original `Host`
 `text/event-stream` responses immediately. Caddy has no request-size limit of its own
 by default, hence the `request_body` blocks above. The app limits every body itself
 regardless: 64 KB for signing in and user management, `MUTATE_MAX_MB` (64) for a
-batch of changes, 1 MB for anything else, and `ASSET_MAX_MB` (500) for uploads.
+batch of changes, 8 MB for one item from a helper, 1 MB for anything else, and
+`ASSET_MAX_MB` (500) for uploads.
 
 The firewall already allows 443 if Caddy is serving other sites.
 

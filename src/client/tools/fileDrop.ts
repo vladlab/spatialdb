@@ -45,17 +45,9 @@ import { ALIASES_KEY, lookup, rawSpelling, resolveRow, type VocabRow } from '../
 import { available, invoke, jobs, notice } from '../desktop';
 import { confirmDialog, askFull, type CompareTable } from '../dialogs';
 
-/** What src-tauri/src/tools/classify.rs returns per unit. */
-export interface Unit {
-  kind: 'file' | 'bundle' | 'sequence' | 'channel_set';
-  path: string; name: string; extension: string; media: string;
-  manifest: Record<string, unknown>;
-  file_count: number; total_size: number; modified: string;
-  /** Newest modification time, unix seconds (0: unknown). Also in `manifest.stat`. Absent from a desktop build before Nov 23, 2026. */
-  mtime?: number;
-  probe_target: string | null; members: string[];
-  bundle_type: string | null; cpl_title: string | null;
-}
+/** What src-tauri/src/tools/classify.rs returns per unit — declared in the contract, since a helper sends the same value (contract/incoming.ts). */
+export type { Unit } from '../../contract/incoming';
+import type { Unit } from '../../contract/incoming';
 
 export const VIA: MutateOptions = { via: 'file_drop' };
 const FOLLOW_UP: MutateOptions = { via: 'file_drop', undoable: false };
