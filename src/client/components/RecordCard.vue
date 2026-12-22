@@ -19,7 +19,7 @@
 <template>
   <div
     class="card"
-    :class="[{ selected, opened, flash, refused, dragging, unconfirmed, collapsed, stacked, stale, examine, examined, tinted: !!tint, ring: glow === 'ring', 'drop-target': dropTarget }, linkTarget ? `link-${linkTarget}` : '', tint ? `tint-${tint}` : '']"
+    :class="[{ selected, opened, flash, refused, dragging, unconfirmed, collapsed, stacked, stale, examine, examined, 'has-far': !!far, typing: !!editingField || !!editingNote, tinted: !!tint, ring: glow === 'ring', 'drop-target': dropTarget }, linkTarget ? `link-${linkTarget}` : '', tint ? `tint-${tint}` : '']"
     :style="style"
     @pointerdown="onPointerDown"
     @pointerenter="$emit('hover', recordId)"
@@ -53,6 +53,21 @@
         @click.stop="$emit('unplace', recordId)"
       >×</button>
     </header>
+
+    <!-- THE FAR FACE (canvas/zoomDetail.ts): zoomed out past where the rows can be read,
+         the card is its table strip and its NAME, as large as this box holds. It lies over
+         the title and body, in the same box, and the two trade places by opacity alone
+         when the world layer says `far` — nothing here moves, and it never takes a click. -->
+    <div v-if="far" class="card-far" aria-hidden="true">
+      <span v-if="verdict && verdict.state !== 'none'" class="card-far-mark" :class="verdict.state">
+        <VerdictMark :kind="verdict.state === 'pass' ? 'ok' : verdict.state === 'fail' ? 'bad' : 'warn'" :size="16" />
+        <span v-if="verdict.state === 'fail'">{{ verdict.differ }} differ</span>
+      </span>
+      <span class="card-far-title" :class="{ empty: !title }" :style="{ fontSize: far.px + 'px', lineHeight: far.lineH + 'px' }">
+        <template v-if="title"><span v-for="(l, i) in far.lines" :key="i" class="card-far-line">{{ l }}</span></template>
+        <template v-else>untitled</template>
+      </span>
+    </div>
 
     <div v-if="!bare" class="card-title">
       <button v-if="!examine" class="card-fold" :title="collapsed ? 'Unfold' : 'Fold'"
@@ -196,6 +211,8 @@ import type { CardVerdict } from '../../contract/compare';
 import type { CardIconId } from '../../contract/cardIcon';
 import { CARD_ICON_PATHS } from '../canvas/cardIcons';
 import type { Store } from '../store';
+import { textWidth } from '../textWidth';
+import { FAR_MARK_H, FAR_PAD_X, FAR_PAD_Y, farTitle } from '../canvas/zoomDetail';
 import {
   CARD_BODY_PAD, CARD_COMPARE_SLOT, CARD_HEAD_H, CARD_RICH_H, CARD_RICH_LABEL_H, CARD_ROW_H, CARD_TITLE_LINE_H, CARD_TITLE_PX, titleHeight, CARD_W, LINK_HANDLE_OUT, LINK_HANDLE_SIZE, effectiveHeight, lineCount,
 } from '../canvas/cardLayout';
@@ -329,6 +346,8 @@ const props = defineProps<{
   held?: boolean;
   /** This IS the lifted copy: exactly w × h, no handles, no caps on its lists, its body scrolls. */
   examine?: boolean;
+  /** The canvas has semantic zoom on (canvas/zoomDetail.ts): the card carries its far face. */
+  semantic?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -372,11 +391,18 @@ const maxLines = computed(() => (props.examine ? Infinity : CARD_MAX_LINES));
 /** No title row: the note that names this record is on the card (its first block), and the card is open. */
 const bare = computed(() => (!props.collapsed || !!props.examine) && !!props.rich?.[0]?.bare);
 const lines = computed(() => (bare.value ? [] : props.titleLines?.length ? props.titleLines : [props.title ?? '']));
+/** The card's height, from the same function the arrows use. */
+const height = computed(() => (props.examine && props.h ? props.h : effectiveHeight(props.h, lineCount(props.rows), props.collapsed, props.rich?.length ?? 0, lines.value.length)));
+/** The far face's name: sized once for this box, in canvas units — zooming changes nothing here. */
+const far = computed(() => (props.semantic && !props.examine
+  ? farTitle(props.title ?? '', props.w ?? CARD_W, height.value, textWidth, !!props.verdict && props.verdict.state !== 'none') : null));
 const style = computed(() => ({
   transform: `translate(${props.x}px, ${props.y}px)`,
   width: `${props.w ?? CARD_W}px`,
   // Always explicit, from the same function the arrows use — never `auto`.
-  height: props.examine && props.h ? `${props.h}px` : `${effectiveHeight(props.h, lineCount(props.rows), props.collapsed, props.rich?.length ?? 0, lines.value.length)}px`,
+  height: `${height.value}px`,
+  '--far-pad': `${FAR_PAD_Y}px ${FAR_PAD_X}px`,
+  '--far-mark-h': `${FAR_MARK_H}px`,
   zIndex: String(props.z),
   '--head-h': `${CARD_HEAD_H}px`,
   '--title-h': `${titleHeight(lines.value.length)}px`,
@@ -585,6 +611,33 @@ function onPointerDown(e: PointerEvent) {
   0%, 35% { outline: 2px solid var(--danger); outline-offset: 2px; box-shadow: inset 0 0 0 999px rgba(var(--danger-rgb), 0.38); }
   100% { outline: 2px solid transparent; outline-offset: 2px; box-shadow: inset 0 0 0 999px rgba(var(--danger-rgb), 0); }
 }
+/* ── SEMANTIC ZOOM (canvas/zoomDetail.ts) ────────────────────────────────────
+   Two faces in one box. `.canvas-world.far` (CanvasView) is the whole switch: the far
+   face fades in as the title and body fade out, over `--zoom-fade`, and whichever is
+   out is then `visibility: hidden` — not painted, and not in the way of a press. A card
+   being typed in keeps its near face. Opacity only: the box is cardLayout's, always. */
+.card-far {
+  position: absolute; top: var(--head-h); left: 0; right: 0; bottom: 0; z-index: 1;
+  box-sizing: border-box; padding: var(--far-pad); overflow: hidden; border-radius: 0 0 5px 5px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  pointer-events: none; opacity: 0; visibility: hidden;
+  transition: opacity var(--zoom-fade, 0ms) linear, visibility 0s linear var(--zoom-fade, 0ms);
+}
+.card-far-title { max-width: 100%; text-align: center; font-weight: 600; color: var(--text-primary); }
+.card-far-title.empty { color: var(--text-faint); font-weight: 400; font-style: italic; }
+.card-far-line { display: block; white-space: pre; overflow: hidden; text-overflow: clip; }
+.card-far-mark { flex: none; height: var(--far-mark-h); display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.card-far-mark.pass { color: var(--success); }
+.card-far-mark.fail { color: var(--danger); }
+.card-far-mark.unknown { color: var(--warning); }
+.card.has-far > .card-title, .card.has-far > .card-body { transition: opacity var(--zoom-fade, 0ms) linear, visibility 0s linear 0s; }
+.canvas-world.far .card.has-far:not(.typing) > .card-far { opacity: 1; visibility: visible; transition: opacity var(--zoom-fade, 0ms) linear, visibility 0s linear 0s; }
+.canvas-world.far .card.has-far:not(.typing) > .card-title,
+.canvas-world.far .card.has-far:not(.typing) > .card-body {
+  opacity: 0; visibility: hidden;
+  transition: opacity var(--zoom-fade, 0ms) linear, visibility 0s linear var(--zoom-fade, 0ms);
+}
+
 /* At the card's default height each block is exactly --rich-h (the arithmetic in
    cardLayout.ts). Resize the card and `flex: 1` shares the difference among them. */
 .card-rich { flex: 1 1 var(--rich-h); min-height: 0; display: flex; flex-direction: column; }

@@ -363,6 +363,19 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
 
 ## Needs eyes (built, tested headlessly, never SEEN)
 
+- **Semantic zoom (Dec 22).** Zoomed out past where a card's rows can be read (12px rows
+  under 6.5px on screen: about 54% at UI size 1), every card is its table strip and its
+  NAME, as large as the card's box holds; the full card is back 10% above that. Two
+  levels only (his call after the tuner page), the strip and the card's box unchanged,
+  a 140ms crossfade (instant with "Card animations" off). On by default; **far: names /
+  far: full cards** on the canvas bar switches it for THIS canvas (never part of the
+  shared look). `client/canvas/zoomDetail.ts` has the rule; `test/zoomdetail.ts`.
+  To look at, on WebKit/NVIDIA above all: the fade while the wheel is still turning,
+  whether the large names look soft before the zoom settles, a card with a compare
+  verdict (its mark sits above the name), folded cards, note cards (first line), cards
+  in a stack, and whether a board of many cards pans faster zoomed out. A card being
+  typed in keeps its full face. Not built: a wash of the table's colour on the far
+  face (he liked it, "not ready"); anything about the table name's legibility.
 - **A note that names its record (Dec 21).** A rich text field or canvas note can be the
   primary field (★: "make primary", or drag it first in Table settings). Its records are
   called by the note's first line everywhere — pills, search, the hand, the tray's title.

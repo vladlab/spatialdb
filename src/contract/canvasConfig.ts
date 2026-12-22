@@ -85,6 +85,14 @@ export const CanvasConfig = z.strictObject({
    * Work's canvas reads the same and is set up once. See `lookOf`.
    */
   ownLook: z.boolean().optional(),
+  /**
+   * SEMANTIC ZOOM (Dec 22, 2026): zoomed out past where a card's rows can be read, its
+   * cards show their NAME alone, large, in the same box (client/canvas/zoomDetail.ts has
+   * the rule). ON unless a canvas says `false` — the switch is on the canvas bar. About
+   * THIS canvas, like `defaults` and `stacks`: not part of the look, never shared.
+   * OPTIONAL, not defaulted: every saved config predates it.
+   */
+  semanticZoom: z.boolean().optional(),
 });
 export type CanvasConfig = z.infer<typeof CanvasConfig>;
 
@@ -261,6 +269,12 @@ export function rulesFor(config: unknown, tableId: string): ColorRule[] {
 export function glowOf(config: unknown): 'ring' | 'glow' {
   const parsed = CanvasConfig.safeParse(config ?? {});
   return parsed.success && parsed.data.glow === 'ring' ? 'ring' : 'glow';
+}
+
+/** Whether this canvas swaps its cards for their names when zoomed far out (`semanticZoom`): yes, unless it says no. */
+export function semanticZoomOn(config: unknown): boolean {
+  const parsed = CanvasConfig.safeParse(config ?? {});
+  return !(parsed.success && parsed.data.semanticZoom === false);
 }
 
 /** Whether this canvas's cards leave out their empty rows (`hideEmpty`). */

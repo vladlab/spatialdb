@@ -28,6 +28,12 @@
       <button @click="viewport.resetZoom()" title="Reset to 100%">1:1</button>
       <!-- FIT: the whole board when nothing is selected (Z, Shift+Z always); the
            selection — a card, a stack, or several — when something is (Z). -->
+      <!-- SEMANTIC ZOOM (canvas/zoomDetail.ts): zoomed far out, cards show their name alone.
+           A setting of THIS canvas (never part of the shared look), so it sits with the
+           zoom it is about, and says which it is in words. -->
+      <button class="zoom-detail" :class="{ active: semantic }"
+              :title="semantic ? 'Zoomed out past where a card can be read, cards show just their name, large — click to always show full cards (this canvas, for everyone)' : 'Cards always show everything, however far out — click to show just their name, large, when zoomed far out (this canvas, for everyone)'"
+              @click="setSemanticZoom(!semantic)">{{ semantic ? 'far: names' : 'far: full cards' }}</button>
       <button class="fit" :title="hasSelection ? 'Fit the selection to the view (Z) · Shift+Z fits everything' : 'Fit everything on the board into view (Z)'" @click="fit">{{ hasSelection ? 'fit sel' : 'fit' }}</button>
       <span class="sep" />
       <!-- Which RELATIONAL arrows are drawn. A viewing preference, kept in this
@@ -204,7 +210,7 @@
       @menu="onLinkMenu"
     />
 
-    <div class="canvas-world" :style="{ transform: viewport.transformCSS.value, '--zoom': viewport.transform.scale }">
+    <div class="canvas-world" :class="{ far: zoomFar }" :style="{ transform: viewport.transformCSS.value, '--zoom': viewport.transform.scale, '--zoom-fade': zoomFade }">
       <!-- STACKS first: a frame is drawn UNDER the cards in it (contract/canvasStack.ts). -->
       <StackFrame v-for="st in stackFrames" :key="st.id" v-bind="st"
                   :selected="selectedStack === st.id" :drop-state="stackDrop.over === st.id ? 'over' : stackRefused === st.id ? 'refused' : null"
@@ -232,6 +238,7 @@
         :claimed="c.stacked && !c.stale"
         :tint="c.tint"
         :glow="glow"
+        :semantic="semantic"
         @pointerdown="onCardPointerDown"
         @link-start="startLinkDrag"
         @drag-linked="onDragLinked" @open-linked="(id) => emit('open-record', id)" @jump-linked="jumpTo" @edit-pair="onEditPair"
@@ -458,7 +465,8 @@
 </template>
 
 <script setup lang="ts">
-import { vp } from '../uiScale';
+import { uiScale, vp } from '../uiScale';
+import { ZOOM_FADE_MS, nextFar } from '../canvas/zoomDetail';
 import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import type { MutateOptions, Store } from '../store';
 import { fieldsOf, hasCanvases, isBoardsTable, tablesSorted, type FieldRow, type PlacementRow, type RecordRow } from '../state';
@@ -471,7 +479,7 @@ import JunctionEditor from './JunctionEditor.vue';
 import { duplicateRecords } from '../duplicate';
 import { addLink, addPair } from '../links';
 import { dropVerdict, linkEnds, linkWays, verdictHint, waysBetween, type DropVerdict, type JunctionWay, type LinkFieldWay, type LinkWay } from '../../contract/canvasLink';
-import { canvasDefaultsOff } from '../prefs';
+import { canvasDefaultsOff, cardAnimations } from '../prefs';
 import { confirmDialog } from '../dialogs';
 import { SCOPE } from '../scope';
 import { isEmptyRichText, richTextToPlain } from '../../contract/richtext';
@@ -487,7 +495,7 @@ import { choicesOf } from '../../contract/values';
 import type { ArrowLink } from './ArrowLayer.vue';
 import { linkKey } from '../state';
 import { alignRects, bezierPath, distributeRects, rectsIntersect, type AlignMode, type AnchorSide, type Placed, type Point } from '../canvas/geometry';
-import { CanvasConfig, pillArrowsFor, stackContextFilters, attachLook, cardFieldsFor, copyLook, detachLook, glowOf, hasLook, hidesEmpty, lookEdit, lookOf, lookPart, lookTables, ownsLook, pinnedFieldsFor, promoteLook, rulesFor, type CanvasLook } from '../../contract/canvasConfig';
+import { CanvasConfig, semanticZoomOn, pillArrowsFor, stackContextFilters, attachLook, cardFieldsFor, copyLook, detachLook, glowOf, hasLook, hidesEmpty, lookEdit, lookOf, lookPart, lookTables, ownsLook, pinnedFieldsFor, promoteLook, rulesFor, type CanvasLook } from '../../contract/canvasConfig';
 import { legendOf, paintsOf, type ColorRule, type Paints } from '../../contract/colorRules';
 import ColorRules from './ColorRules.vue';
 import { timelineStrip } from '../../contract/timelineStrip';
@@ -2525,6 +2533,20 @@ function resetCardFields() { saveCardFields(menuTableId.value, null); }
    fields are. A pin is kept while "hide empty" is off: it costs nothing, and the next
    time the switch goes on the card is as it was. Reset-to-default (above) leaves pins
    alone: it is about which fields, not which of them may be empty. */
+/* ── SEMANTIC ZOOM (canvas/zoomDetail.ts) ─────────────────────────────────────
+   `zoomFar` is the one bit the cards' two faces switch on (a class on the world layer).
+   It follows the zoom with hysteresis, so it is state, not a computed. The fade is
+   skipped with "Card animations" off or reduced motion: the swap is then instant. */
+const semantic = computed(() => semanticZoomOn(canvasConfig.value));
+const zoomFar = ref(false);
+watch([() => viewport.transform.scale, uiScale, semantic], ([scale, ui, on]) => { zoomFar.value = on && nextFar(zoomFar.value, scale, ui); }, { immediate: true });
+const zoomFade = computed(() => (cardAnimations.value && !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) ? `${ZOOM_FADE_MS}ms` : '0ms'));
+/** On is the default, so on is the key's absence; off is `semanticZoom: false`. One canvas.update: one Ctrl+Z. */
+function setSemanticZoom(on: boolean) {
+  const { semanticZoom: _old, ...rest } = parsedConfig();
+  void _old;
+  store.mutate({ type: 'canvas.update', id: props.canvasId, config: on ? rest : { ...rest, semanticZoom: false } });
+}
 function setHideEmpty(on: boolean) {
   editLook((l) => { const { hideEmpty: _, ...rest } = l; return on ? { ...rest, hideEmpty: true } : rest; });
 }
@@ -2835,6 +2857,7 @@ onUnmounted(() => {
 .field-arrow { display: flex; gap: 6px; align-items: center; padding: 2px 0; font-size: 12px; cursor: pointer; }
 .field-choice .field-pin input:disabled { opacity: 0.3; }
 .canvas-controls .hide-empty.active { color: var(--accent); }
+.canvas-controls .zoom-detail.active { color: var(--accent); }
 .canvas-controls .look-chip { border: 1px solid var(--border-main); border-radius: 10px; padding: 0 8px; }
 .canvas-controls .look-chip.own { border-style: dashed; }
 .canvas-controls .look-chip.active { color: var(--accent); border-color: var(--accent); }
