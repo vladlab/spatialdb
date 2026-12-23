@@ -5,6 +5,7 @@
  *
  *   near   the card as it always was
  *   far    the table strip, and the record's NAME as large as the card's box holds
+ *          (left-aligned, from the top of the box)
  *
  * A card goes far when its rows would be too small to read: row text is CARD_TEXT_PX
  * in canvas units, so on screen it is that × the canvas zoom × the UI scale, and under

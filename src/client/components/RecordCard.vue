@@ -619,11 +619,13 @@ function onPointerDown(e: PointerEvent) {
 .card-far {
   position: absolute; top: var(--head-h); left: 0; right: 0; bottom: 0; z-index: 1;
   box-sizing: border-box; padding: var(--far-pad); overflow: hidden; border-radius: 0 0 5px 5px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  /* LEFT and TOP (his pick, Dec 22): the name starts under the strip, where the near
+     title starts, so the swap reads as the title growing in place. */
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start;
   pointer-events: none; opacity: 0; visibility: hidden;
   transition: opacity var(--zoom-fade, 0ms) linear, visibility 0s linear var(--zoom-fade, 0ms);
 }
-.card-far-title { max-width: 100%; text-align: center; font-weight: 600; color: var(--text-primary); }
+.card-far-title { max-width: 100%; text-align: left; font-weight: 600; color: var(--text-primary); }
 .card-far-title.empty { color: var(--text-faint); font-weight: 400; font-style: italic; }
 .card-far-line { display: block; white-space: pre; overflow: hidden; text-overflow: clip; }
 .card-far-mark { flex: none; height: var(--far-mark-h); display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; white-space: nowrap; }

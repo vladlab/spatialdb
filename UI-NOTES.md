@@ -365,7 +365,8 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
 
 - **Semantic zoom (Dec 22).** Zoomed out past where a card's rows can be read (12px rows
   under 6.5px on screen: about 54% at UI size 1), every card is its table strip and its
-  NAME, as large as the card's box holds; the full card is back 10% above that. Two
+  NAME, as large as the card's box holds, left-aligned from the top of the box (his pick
+  over centred); the full card is back 10% above that. Two
   levels only (his call after the tuner page), the strip and the card's box unchanged,
   a 140ms crossfade (instant with "Card animations" off). On by default; **far: names /
   far: full cards** on the canvas bar switches it for THIS canvas (never part of the
