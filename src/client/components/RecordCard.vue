@@ -36,6 +36,8 @@
         <path v-for="(d, i) in CARD_ICON_PATHS[watermark]" :key="i" :d="d" />
       </svg>
     </div>
+    <!-- BOOKMARKS (canvas/bookmark.ts): ribbons out of the left edge, one per rule that matched. -->
+    <CardBookmarks v-if="bookmarks?.length && !examine" :marks="bookmarks" />
     <header class="card-head" :style="{ background: tableColor, color: textOn(tableColor), '--table-color': tableColor }">
       <span class="card-table">{{ tableName }}</span>
       <!-- IN THE HAND (client/hand.ts): this record has a stub in the strip along the bottom. -->
@@ -207,6 +209,9 @@ import WaveformView from './WaveformView.vue';
 import CanvasNote from './CanvasNote.vue';
 import CardValueEdit from './CardValueEdit.vue';
 import VerdictMark from './VerdictMark.vue';
+import CardBookmarks from './CardBookmarks.vue';
+import type { Painted } from '../../contract/colorRules';
+import { BOOKMARK_GAP, BOOKMARK_INSET, BOOKMARK_OUT, BOOKMARK_W } from '../canvas/bookmark';
 import type { CardVerdict } from '../../contract/compare';
 import type { CardIconId } from '../../contract/cardIcon';
 import { CARD_ICON_PATHS } from '../canvas/cardIcons';
@@ -329,6 +334,8 @@ const props = defineProps<{
   claimed?: boolean;
   /** A colour rule painted this card (contract/colorRules.ts): it wears a ring and halo in this tint. The header keeps the table's colour. */
   tint?: string;
+  /** The bookmark rules that matched this card, in rule order: a ribbon each, out of its left edge. */
+  bookmarks?: readonly Painted[];
   /** How the tint is worn — the canvas's setting (contract/canvasConfig.ts `glow`). */
   glow?: 'ring' | 'glow';
   /** The title broken into lines at this card's width (cardLayout.ts `wrapTitle`); absent → one line. */
@@ -415,6 +422,10 @@ const style = computed(() => ({
   '--rich-label-h': `${CARD_RICH_LABEL_H}px`,
   '--link-handle': `${LINK_HANDLE_SIZE}px`,
   '--link-handle-out': `${LINK_HANDLE_OUT}px`,
+  ...(props.bookmarks?.length ? {
+    '--bm-out': `${BOOKMARK_OUT}px`, '--bm-w': `${BOOKMARK_W}px`, '--bm-gap': `${BOOKMARK_GAP}px`, '--bm-inset': `${BOOKMARK_INSET}px`,
+    '--bm-span': `${height.value - 2 * BOOKMARK_INSET}px`,   // the edge they may use before they overlap
+  } : {}),
 }));
 
 /** Scroll the note instead of the canvas — but only on a selected card, and only if there is more to see. */

@@ -16,8 +16,8 @@
          draggable="true" @dragstart="dragFrom = i" @dragover.prevent="dragOver = i" @dragleave="dragOver = null" @drop.prevent="drop(i)" @dragend="dragFrom = null; dragOver = null">
       <div class="cr-head">
         <span class="cr-grip" title="Drag to reorder — the first rule that matches wins">⋮⋮</span>
-        <!-- THE TINT: six named swatches, no colour picker. A rule's colour is a STATE, not
-             an identity; the six are told apart at a glance, and from any table's hex. -->
+        <!-- THE TINT: seven named swatches, no colour picker. A rule's colour is a STATE, not
+             an identity; they are told apart at a glance, and from any table's hex. -->
         <span class="cr-swatches">
           <button v-for="t in TINTS" :key="t" type="button" class="cr-swatch" :class="[`tint-${t}`, { 'cr-on': r.tint === t }]" :title="t" @click="patch(i, { tint: t })" />
         </span>
@@ -25,6 +25,7 @@
         <span class="cr-muted">paint</span>
         <select class="cr-paint" :value="paintKey(r)" @change="setPaint(i, val($event))" title="The whole row, card or band — or one field only">
           <option value="row">{{ rowWord }}</option>
+          <option v-if="bookmarks" value="bookmark">+ bookmark</option>
           <option v-for="f in paintable" :key="f.id" :value="f.id">{{ f.name }}</option>
         </select>
         <button class="cr-mv" :disabled="i === 0" title="Earlier — checked before the rules below it" @click="move(i, i - 1)">↑</button>
@@ -47,13 +48,13 @@
           </div>
           <FilterLines :store="store" :table-id="tableId" :extra-table-id="pairTableId" :filters="fieldTests(r)" note="" @update:filters="setFieldTests(i, $event)" />
           <button v-if="rollups?.length" class="cr-ghost" @click="addRollup(i)">+ rollup…</button>
-          <p v-if="!r.when.length" class="cr-note">No conditions: this rule matches everything the rules above it did not.</p>
+          <p v-if="!r.when.length" class="cr-note">{{ r.paint === 'bookmark' ? 'No conditions: every card gets this bookmark.' : 'No conditions: this rule matches everything the rules above it did not.' }}</p>
         </div>
       </div>
     </div>
     <div class="cr-foot">
       <button class="cr-ghost cr-add" @click="add">+ rule…</button>
-      <span v-if="rules.length" class="cr-note">First match wins — per {{ rowWord }}, and per field. Identity colours (the table's, a link's) stay where they are; these are states.</span>
+      <span v-if="rules.length" class="cr-note">First match wins — per {{ rowWord }}, and per field.<template v-if="bookmarks"> Every bookmark rule that matches adds its bookmark.</template> Identity colours (the table's, a link's) stay where they are; these are states.</span>
     </div>
   </div>
 </template>
@@ -75,6 +76,8 @@ const props = defineProps<{
   rowWord: string;
   /** A report level through a junction: the PAIR's table, whose fields a rule may read too. */
   pairTableId?: string;
+  /** Cards (a canvas): a rule may add a BOOKMARK to the card's edge. */
+  bookmarks?: boolean;
   /** A report level's rollups, which its rules may test. */
   rollups?: Array<{ id: string; label: string }>;
 }>();
@@ -86,14 +89,14 @@ const paintable = computed(() => [
   ...(props.pairTableId ? fieldsOf(props.store.state, props.pairTableId).map((f) => ({ id: f.id, name: `${f.name} (of the pair)` })) : []),
 ]);
 
-const paintKey = (r: Rule) => (r.paint === 'row' || !r.paint ? 'row' : r.paint.field);
+const paintKey = (r: Rule) => (!r.paint ? 'row' : typeof r.paint === 'string' ? r.paint : r.paint.field);
 const fieldTests = (r: Rule) => r.when.filter((t): t is ViewConfig['filters'][number] => !isRollupTest(t));
 const rollupTests = (r: Rule) => r.when.filter(isRollupTest);
 
 function put(rules: Rule[]) { emit('update:rules', rules); }
 function patch(i: number, p: Partial<Rule>) { put(props.rules.map((r, j) => (j === i ? { ...r, ...p } : r))); }
 function setLabel(i: number, s: string) { const { label: _, ...rest } = props.rules[i]; put(props.rules.map((r, j) => (j === i ? (s.trim() ? { ...rest, label: s.trim() } : rest) : r))); }
-function setPaint(i: number, key: string) { patch(i, { paint: key === 'row' ? 'row' : { field: key } }); }
+function setPaint(i: number, key: string) { patch(i, { paint: key === 'row' || key === 'bookmark' ? key : { field: key } }); }
 /** The field lines replaced; the rollup lines kept, first. */
 function setFieldTests(i: number, lines: ViewConfig['filters']) { patch(i, { when: [...rollupTests(props.rules[i]), ...lines] }); }
 function patchRollup(i: number, k: number, p: Partial<RollupTest>) {
@@ -154,5 +157,6 @@ select, input { font: inherit; font-size: 12px; background: var(--bg-app); color
 .cr-ghost { align-self: flex-start; background: none; border: 1px dashed var(--border-main); color: var(--text-muted); border-radius: 4px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 11px; }
 .cr-ghost:hover { color: var(--accent); border-color: var(--accent); }
 .cr-foot { display: flex; align-items: center; gap: 10px; }
+.cr-add { flex: none; white-space: nowrap; }
 .cr-note { margin: 0; color: var(--text-faint); font-size: 11px; }
 </style>

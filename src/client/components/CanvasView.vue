@@ -96,7 +96,7 @@
            TABLE inside: a canvas mixes tables. A matched card wears a glow in the tint. -->
       <button class="colour" :class="{ active: ruleCount }" :title="(ruleCount ? `${ruleCount} colour rule${ruleCount === 1 ? '' : 's'}` : 'Colour cards by a rule — “Accepted → green”') + ` (${lookWhere})`"
               @click="colourOpen = !colourOpen; legendOpen = false; lookOpen = false">colour<template v-if="ruleCount"> · {{ ruleCount }}</template></button>
-      <span v-if="tintLegend.length" class="tint-legend"><span v-for="l in tintLegend" :key="l.tint + l.label" :class="`tint-${l.tint}`"><i />{{ l.label }}</span></span>
+      <span v-if="tintLegend.length" class="tint-legend"><span v-for="l in tintLegend" :key="l.tint + l.bookmark + l.label" :class="[`tint-${l.tint}`, { 'bookmark-chip': l.bookmark }]"><i />{{ l.label }}</span></span>
       <div v-if="colourOpen" class="colour-pop" @pointerdown.stop @keydown.stop>
         <div class="colour-tabs">
           <button v-for="t in ruleTables" :key="t.id" type="button" class="colour-tab" :class="{ on: colourTableOn === t.id }" @click="colourTable = t.id">{{ t.name }}<span v-if="t.n" class="colour-n">{{ t.n }}</span></button>
@@ -108,9 +108,9 @@
             </select>
           </label>
         </div>
-        <ColorRules v-if="colourTableOn" :key="colourTableOn" :store="store" :table-id="colourTableOn" :rules="rulesFor(look, colourTableOn)" row-word="card" @update:rules="saveRules(colourTableOn, $event as ColorRule[])" />
+        <ColorRules v-if="colourTableOn" :key="colourTableOn" :store="store" :table-id="colourTableOn" :rules="rulesFor(look, colourTableOn)" row-word="card" bookmarks @update:rules="saveRules(colourTableOn, $event as ColorRule[])" />
         <p v-else class="legend-note">Place a card first — rules are per table, and this canvas has none.</p>
-        <p class="legend-note">The header keeps the table's colour and pills keep the link's: those say what a card IS. A rule's glow says how it is doing.</p>
+        <p class="legend-note">The header keeps the table's colour and pills keep the link's: those say what a card IS. A rule's glow or bookmark says how it is doing.</p>
       </div>
       <span class="sep" />
       <button :disabled="!selected.size" @click="unplaceSelected">
@@ -210,7 +210,8 @@
       @menu="onLinkMenu"
     />
 
-    <div class="canvas-world" :class="{ far: zoomFar }" :style="{ transform: viewport.transformCSS.value, '--zoom': viewport.transform.scale, '--zoom-fade': zoomFade }">
+    <BookmarkDefs />
+    <div class="canvas-world" :class="{ far: zoomFar, 'bm-plain': !bookmarkFine(viewport.transform.scale, uiScale) }" :style="{ transform: viewport.transformCSS.value, '--zoom': viewport.transform.scale, '--zoom-fade': zoomFade, '--bk': bookmarkGrowth(viewport.transform.scale) }">
       <!-- STACKS first: a frame is drawn UNDER the cards in it (contract/canvasStack.ts). -->
       <StackFrame v-for="st in stackFrames" :key="st.id" v-bind="st"
                   :selected="selectedStack === st.id" :drop-state="stackDrop.over === st.id ? 'over' : stackRefused === st.id ? 'refused' : null"
@@ -466,6 +467,8 @@
 
 <script setup lang="ts">
 import { uiScale, vp } from '../uiScale';
+import { bookmarkFine, bookmarkGrowth } from '../canvas/bookmark';
+import BookmarkDefs from './BookmarkDefs.vue';
 import { ZOOM_FADE_MS, nextFar } from '../canvas/zoomDetail';
 import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import type { MutateOptions, Store } from '../store';
@@ -878,6 +881,7 @@ function cardDataOf(rec: RecordRow, p?: PlacementRow) {
     rows: cardRows(rec, paints.value.get(rec.id)),
     rich: richBlocks(rec),
     tint: paints.value.get(rec.id)?.row?.tint,
+    bookmarks: paints.value.get(rec.id)?.bookmarks,
     // The compare button (CANVAS-BRIEF.md B4): null when this table compares nothing.
     verdict: derived.cardVerdict(rec.id),
     watermark: watermarkOf(rec, table?.card_icon),

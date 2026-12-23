@@ -118,17 +118,21 @@
   /* Every <select> is drawn by the app (App.vue): its chevron, in a shade that reads
      on --controls-bg. */
   --select-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23999' stroke-width='1.5'/></svg>");
-  /* The six TINTS of colour rules (contract/colorRules.ts): STATE colours, named, told
+  /* The seven TINTS of colour rules (contract/colorRules.ts): STATE colours, named, told
      apart from each other and from any table's identity hex. One base per tint; the
      surfaces mix their own strengths (`.tint-*` below). Oct 17. */
   --tint-green: #3fb950; --tint-amber: #d29922; --tint-red: #f85149;
   --tint-blue: #42a5f5; --tint-violet: #a371f7; --tint-grey: #8b949e;
+  --tint-yellow: #f2d13c;
   /* …and the strengths: the WASH behind a row or band, the CAPSULE a painted cell sits
      in, the RING and HALO round a card — as rgb triplet + alpha, so each theme can set
      the base darker or lighter AND the alpha the surface needs. */
   --tint-green-rgb: 63, 185, 80;    --tint-amber-rgb: 210, 153, 34;  --tint-red-rgb: 248, 81, 73;
   --tint-blue-rgb: 66, 165, 245;    --tint-violet-rgb: 163, 113, 247; --tint-grey-rgb: 139, 148, 158;
+  --tint-yellow-rgb: 242, 209, 60;
   --tint-a-wash: 0.13; --tint-a-cap: 0.3; --tint-a-ring: 0.75; --tint-a-halo: 0.36;
+  /* The light and shade laid over a bookmark's tint (CardBookmarks.vue). */
+  --bookmark-light: #fff; --bookmark-shade: #000;
 }
 
 /* ── LIGHT — the owner's "automata" paper (his Emacs theme), on spatialdb's surfaces ──
@@ -214,9 +218,13 @@
   --select-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23333' stroke-width='1.5'/></svg>");
   --tint-green: #2b8a3e; --tint-amber: #c46f00; --tint-red: #c92a2a;
   --tint-blue: #1864ab; --tint-violet: #5f3dc4; --tint-grey: #5f5c50;
+  --tint-yellow: #f0c419;
   --tint-green-rgb: 43, 138, 62;    --tint-amber-rgb: 196, 111, 0;   --tint-red-rgb: 201, 42, 42;
   --tint-blue-rgb: 24, 100, 171;    --tint-violet-rgb: 95, 61, 196;  --tint-grey-rgb: 95, 92, 80;
+  --tint-yellow-rgb: 240, 196, 25;
   --tint-a-wash: 0.16; --tint-a-cap: 0.3; --tint-a-ring: 0.75; --tint-a-halo: 0.36;
+  /* The light and shade laid over a bookmark's tint (CardBookmarks.vue). */
+  --bookmark-light: #fff; --bookmark-shade: #000;
 }
 
 /* Before the stylesheet's body rule lands, the page is this colour (index.html sets
@@ -232,7 +240,8 @@ html { background: var(--bg-app); }
 .tint-blue   { --tint: var(--tint-blue);   --tint-rgb: var(--tint-blue-rgb); }
 .tint-violet { --tint: var(--tint-violet); --tint-rgb: var(--tint-violet-rgb); }
 .tint-grey   { --tint: var(--tint-grey);   --tint-rgb: var(--tint-grey-rgb); }
-.tint-green, .tint-amber, .tint-red, .tint-blue, .tint-violet, .tint-grey {
+.tint-yellow { --tint: var(--tint-yellow); --tint-rgb: var(--tint-yellow-rgb); }
+.tint-green, .tint-amber, .tint-red, .tint-blue, .tint-violet, .tint-grey, .tint-yellow {
   --tint-wash: rgba(var(--tint-rgb), var(--tint-a-wash));
   --tint-cap: rgba(var(--tint-rgb), var(--tint-a-cap));
   --tint-ring: rgba(var(--tint-rgb), var(--tint-a-ring));
@@ -242,6 +251,8 @@ html { background: var(--bg-app); }
 .tint-legend { display: inline-flex; align-items: center; gap: 10px; font-size: 11px; color: var(--text-secondary); }
 .tint-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .tint-legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--tint); }
+/* …and a bookmark rule's: the ribbon's own outline, not a square. */
+.tint-legend .bookmark-chip i { width: 14px; height: 9px; border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 32% 50%); }
 
 /* ── LIGHT (EXPERIMENTAL) ─────────────────────────────────────────────────────
    The look of the canvas mockup of Nov 14 2026, which the owner liked better than

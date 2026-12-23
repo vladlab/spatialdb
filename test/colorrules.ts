@@ -5,6 +5,7 @@
  * fields, rollups) is in test/reports.ts R14.
  */
 import { randomUUID } from 'node:crypto';
+import { BOOKMARK_MAX, bookmarkFine, bookmarkGrowth } from '../src/client/canvas/bookmark.js';
 import { ColorRule, TINTS, legendOf, newRuleId, paintsOf, rollupPasses } from '../src/contract/colorRules.js';
 import { ViewConfig, type ViewField, type ViewRecord } from '../src/contract/views.js';
 import { CanvasConfig, glowOf, rulesFor } from '../src/contract/canvasConfig.js';
@@ -30,7 +31,7 @@ for (const r of [accepted, sentNoDeliv, working]) byId.set(r.id, r);
 
 console.log('\nC1. The shape');
 check('a rule parses with defaults: when [], paint row', (() => { const p = ColorRule.safeParse({ id: 'a', tint: 'green' }); return p.success && p.data.when.length === 0 && p.data.paint === 'row'; })());
-check('an unknown tint is refused — six named tints, no hex', !ColorRule.safeParse({ id: 'a', tint: '#ff0000' }).success && TINTS.length === 6);
+check('an unknown tint is refused — seven named tints, no hex', !ColorRule.safeParse({ id: 'a', tint: '#ff0000' }).success && TINTS.length === 7);
 check('paint may name one field', ColorRule.safeParse({ id: 'a', tint: 'red', paint: { field: fDeliv.id } }).success);
 check('a view config may carry rules; without them it reads as before', (() => {
   const w = ViewConfig.safeParse({ sort: [], filters: [], hidden: [], rules: [{ id: 'a', tint: 'green', when: [{ fieldId: fStatus.id, op: 'eq', value: 'Accepted' }] }] });
@@ -61,6 +62,19 @@ check('a rollup test with no rollup reader fails the rule rather than passing it
 check('rollupPasses: the five ops', rollupPasses(2, { rollup: 'n', op: 'gt', value: 1 }) && rollupPasses(1, { rollup: 'n', op: 'gte', value: 1 }) && rollupPasses(0, { rollup: 'n', op: 'eq', value: 0 }) && !rollupPasses(null, { rollup: 'n', op: 'eq', value: 0 }) && rollupPasses(0, { rollup: 'n', op: 'lt', value: 1 }) && rollupPasses(1, { rollup: 'n', op: 'lte', value: 1 }));
 
 console.log('\nC3. Legend and ids');
+// BOOKMARKS (Dec 22): added, not painted — every match, in rule order, beside a glow.
+const bm = (id: string, tint: 'yellow' | 'red', when: any[] = [], label?: string) => ({ id, tint, paint: 'bookmark' as const, when, ...(label ? { label } : {}) });
+check('a bookmark rule parses', ColorRule.safeParse(bm('b', 'yellow')).success);
+const pb = paintsOf(accepted, [bm('b1', 'yellow', [], 'note'), ...rules, bm('b2', 'red'), bm('b3', 'yellow'), bm('no', 'red', [{ fieldId: randomUUID(), op: 'empty' }, { rollup: 'n', op: 'gt', value: 0 }])], fields, links);
+check('every matching bookmark rule adds one, in order — the same tint twice is two', pb?.bookmarks?.map((b) => `${b.ruleId}:${b.tint}`).join() === 'b1:yellow,b2:red,b3:yellow', JSON.stringify(pb));
+check('…and takes nothing from the card\'s own paint', pb?.row?.tint === 'green');
+check('no bookmark rule: no bookmarks key', pa !== undefined && !('bookmarks' in pa));
+check('the legend tells a bookmark from a glow of the same tint and label', legendOf([{ tint: 'red', label: 'x' }, bm('b', 'red', [], 'x')]).map((l) => !!l.bookmark).join() === 'false,true');
+// Growth: its own size at 100% and closer; zoomed out it shrinks slower than the card; capped.
+check('growth is 1 at 100% and closer', bookmarkGrowth(1) === 1 && bookmarkGrowth(3) === 1);
+check('zoomed out it grows, but still gets smaller on screen', bookmarkGrowth(0.25) > 2 && 0.25 * bookmarkGrowth(0.25) < 0.5 * bookmarkGrowth(0.5));
+check('…up to the cap', bookmarkGrowth(0.02) === BOOKMARK_MAX);
+check('the woven edges go when the ribbon is small on screen, and follow the UI size', bookmarkFine(1) && !bookmarkFine(0.1) && bookmarkFine(0.2, 2));
 check('the legend: labelled rules only, in order, one chip per tint·label', legendOf([...rules, { tint: 'green', label: 'Accepted' }]).map((l) => `${l.tint}:${l.label}`).join('|') === 'green:Accepted|red:No deliverable');
 check('a new id never collides with an existing one', newRuleId(rules) === 'r4' && !['r1', 'r3'].includes(newRuleId([{ id: 'r1' }, { id: 'r3' }])));
 

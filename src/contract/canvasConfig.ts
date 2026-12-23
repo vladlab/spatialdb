@@ -72,7 +72,8 @@ export const CanvasConfig = z.strictObject({
    * Files rule means nothing on an Edit card. A card whose rule matches wears a
    * GLOW in the rule's tint around its edge (its header keeps the table's colour,
    * its pills the arrow's: identity stays where it was); a rule painting one field
-   * tints that row's value instead. Cards in a stack follow the canvas's rules.
+   * tints that row's value instead, and a BOOKMARK rule adds a ribbon to the card's left
+   * edge — one per rule that matches. Cards in a stack follow the canvas's rules.
    * `glow` is how strong: 'ring' is the tinted border alone, for a dense board;
    * 'glow' (the default) adds the halo. Both OPTIONAL, not defaulted, like `defaults`.
    */

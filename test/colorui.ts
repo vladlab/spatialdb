@@ -55,6 +55,8 @@ async function main() {
       { type: 'canvas.update', id: board, config: { ownLook: true, cardFields: {}, rules: { [tFiles]: [
         { id: 'ok', tint: 'green', paint: 'row', when: [{ fieldId: fStatus, op: 'eq', value: 'Accepted' }] },
         { id: 'nodeliv', tint: 'red', paint: { field: fDeliv }, when: [{ fieldId: fDeliv, op: 'empty' }] },
+        { id: 'bmqc', tint: 'yellow', paint: 'bookmark', label: 'In QC', when: [{ fieldId: fStatus, op: 'eq', value: 'Pending QC' }] },
+        { id: 'bmall', tint: 'blue', paint: 'bookmark', when: [{ fieldId: fStatus, op: 'notEmpty' }] },
       ] } } },
       { type: 'record.create', id: report, tableId: tRep, data: { name: 'Delivery', report: {
         v: 1, root: { id: 'delivs', table: tDel, sort: [{ fieldId: fDName, dir: 'asc' }],
@@ -102,15 +104,23 @@ async function main() {
     check('the card\'s header keeps the TABLE\'s colour — the tint is on the card, not in it', !cardOf('ep101_v2.mov').find('.card-head').classes().some((c: string) => c.startsWith('tint-')));
     check('the sent file: not tinted as a card, but its Deliverable ROW is, in red', !cardOf('ep101_wild.mov').classes('tinted') && cardOf('ep101_wild.mov').findAll('.card-field').some((f: any) => f.classes('tinted') && f.classes('tint-red')), cardOf('ep101_wild.mov').html().slice(0, 300));
     check('the mark is the default: glow, not ring', !cardOf('ep101_v2.mov').classes('ring'));
-    check('the toolbar says how many rules the canvas has', w.find('.canvas-controls .colour').text().replace(/\s+/g, ' ').trim() === 'colour · 2');
+    check('the toolbar says how many rules the canvas has', w.find('.canvas-controls .colour').text().replace(/\s+/g, ' ').trim() === 'colour · 4');
+    const marks = (name: string) => cardOf(name).findAll('.bookmark').map((b: any) => b.classes().find((c: string) => c.startsWith('tint-'))).join();
+    check('BOOKMARKS: every matching rule adds one, in rule order', marks('ep101_v1.mov') === 'tint-yellow,tint-blue' && marks('ep101_v2.mov') === 'tint-blue', marks('ep101_v1.mov') + ' / ' + marks('ep101_v2.mov'));
+    check('…its label is the hover, and its legend chip is a ribbon', cardOf('ep101_v1.mov').find('.bookmark').attributes('title') === 'In QC' && w.findAll('.canvas-controls .tint-legend .bookmark-chip').length === 1);
+    check('…and the green glow is still there beside its bookmark', cardOf('ep101_v2.mov').classes('tint-green'));
     await w.find('.canvas-controls .colour').trigger('click');
-    check('the colour menu opens on the Files tab (the only table here), with its two rules', await until(() => w.findAll('.colour-pop .cr-rule').length === 2) && w.find('.colour-tab.on').text().startsWith('Files'));
+    check('the colour menu opens on the Files tab (the only table here), with its four rules', await until(() => w.findAll('.colour-pop .cr-rule').length === 4) && w.find('.colour-tab.on').text().startsWith('Files'));
     await w.find('.colour-glow select').setValue('ring');
     check('"ring" is saved to the canvas…', (await untilDb(`select config->>'glow' as g from canvases where id = '${board}'`, (r) => r[0]?.g === 'ring', 6000)).length === 1);
     check('…and the cards wear it', await until(() => cardOf('ep101_v2.mov').classes('ring'), 4000));
     await w.findAll('.colour-pop .cr-rule')[0].find('.cr-x').trigger('click');
-    check('a rule removed from the menu: gone from the config and from the card', (await untilDb(`select jsonb_array_length(config->'rules'->'${tFiles}') as n from canvases where id = '${board}'`, (r) => r[0]?.n === 1, 6000)).length === 1
+    check('a rule removed from the menu: gone from the config and from the card', (await untilDb(`select jsonb_array_length(config->'rules'->'${tFiles}') as n from canvases where id = '${board}'`, (r) => r[0]?.n === 3, 6000)).length === 1
       && await until(() => !cardOf('ep101_v2.mov').classes('tinted'), 4000));
+
+    await w.findAll('.colour-pop .cr-rule')[0].find('.cr-paint').setValue('bookmark');
+    check('"+ bookmark" in a rule\'s paint list is saved and drawn', (await untilDb(`select config->'rules'->'${tFiles}'->0->>'paint' as p from canvases where id = '${board}'`, (r) => r[0]?.p === 'bookmark', 6000)).length === 1
+      && await until(() => marks('ep101_wild.mov') === 'tint-red,tint-blue', 4000), marks('ep101_wild.mov'));
 
     /* ───────────────────────────────────────────────────────────────────── */
     console.log('\nK3. The report: bands from a rollup, cells from a field, the legend');

@@ -89,7 +89,7 @@ function sheet() {
   check('no component carries a hex or an rgb() colour of its own (theme.css has them all)', strays.length === 0, '\n' + strays.join('\n'));
 
   // The tint classes derive their strengths from the theme's triplet + alpha.
-  check('the six tint classes read the theme\'s triplet and alphas', ['green', 'amber', 'red', 'blue', 'violet', 'grey'].every((t) => new RegExp(`\\.tint-${t}\\s*\\{[^}]*--tint-rgb: var\\(--tint-${t}-rgb\\)`).test(css))
+  check('the seven tint classes read the theme\'s triplet and alphas', ['green', 'amber', 'red', 'blue', 'violet', 'grey', 'yellow'].every((t) => new RegExp(`\\.tint-${t}\\s*\\{[^}]*--tint-rgb: var\\(--tint-${t}-rgb\\)`).test(css))
     && /--tint-wash: rgba\(var\(--tint-rgb\), var\(--tint-a-wash\)\)/.test(css));
 
   // index.html sets the attribute before the first paint, from the pref's key.

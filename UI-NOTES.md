@@ -363,6 +363,17 @@ From the Sept 20 session. Numbers are the agreed build order (PLAN.md).
 
 ## Needs eyes (built, tested headlessly, never SEEN)
 
+- **Bookmarks (Dec 22).** A colour rule on a canvas can add a BOOKMARK: colour › a rule ›
+  paint › "+ bookmark". A satin ribbon out of the card's left edge, from the top; every
+  bookmark rule that matches adds one (a glow is still first match wins), in rule order.
+  Hover says the rule's label; the legend chip is a small ribbon. Zoomed out it shrinks
+  slower than the card (`client/canvas/bookmark.ts`: 60%, at most 4x). YELLOW is new, the
+  seventh tint, everywhere tints are picked (rules, calendars). His numbers from the mockup:
+  satin at 60% depth, 16px wide, 26 out. A report refuses a bookmark rule; a grid's paint
+  list does not offer one; a card lifted for a compare does not show them.
+  To look at: the ribbons on WebKit/NVIDIA while zooming a full board; cards in a stack
+  (they reach past the stack's frame); incoming arrows landing under a ribbon; more than
+  two on a FOLDED card, where they overlap; yellow as a grid row's wash in both themes.
 - **Semantic zoom (Dec 22).** Zoomed out past where a card's rows can be read (12px rows
   under 6.5px on screen: about 54% at UI size 1), every card is its table strip and its
   NAME, as large as the card's box holds, left-aligned from the top of the box (his pick

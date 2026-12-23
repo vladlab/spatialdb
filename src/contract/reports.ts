@@ -356,6 +356,7 @@ export function reportDefError(raw: unknown, fields: Iterable<ReportField>, tabl
         if (!f) return `${rp}: condition field ${t.fieldId} does not exist`;
         if (f.table_id !== table && f.table_id !== ownPair) return `${rp}: condition field '${f.name}' is not a field of this level's table${ownPair ? ' or of its pair' : ''}`;
       }
+      if (rule.paint === 'bookmark') return `${rp}: a bookmark belongs to a canvas card — a report paints a row or a field`;
       if (rule.paint !== 'row') {
         const f = byId.get(rule.paint.field);
         if (!f) return `${rp}: painted field ${rule.paint.field} does not exist`;
